@@ -139,6 +139,7 @@
       <div class="np-art" id="npArtWrap"><img id="npArt" alt=""></div>
       <div class="np-ring front" aria-hidden="true"></div>
     </div>
+    <div class="np-lyrics" id="npLyrics" hidden></div>
 
     <div class="np-meta">
       <div><h2 id="npTitle">Aucun titre</h2><p id="npArtist">Importe ta musique</p></div>
@@ -164,6 +165,7 @@
       <button class="act-ring" data-overlay="intelligence" data-i="headphones" aria-label="SIMBA Sound Intelligence"></button>
       <button class="act-text" data-overlay="eq">EQ</button>
       <button class="act-icon" id="vizModeBtn" data-i="wave" aria-label="Style du visualiseur"></button>
+      <button class="act-icon" id="lyricsBtn" data-i="lyrics" aria-label="Paroles"></button>
       <button class="act-icon" id="queueBtn" data-i="list" aria-label="File d'attente"></button>
     </div>
   </section>
@@ -178,7 +180,7 @@
   <div id="sheetBackdrop" class="sheet-backdrop"></div>
   <div id="sheet" class="sheet" role="dialog" aria-hidden="true"></div>
 
-  <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff" multiple hidden>
+  <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff,.lrc,.txt" multiple hidden>
   <audio id="audio" preload="metadata" playsinline></audio>
   <audio id="audioBg" preload="auto" playsinline></audio>
   <script type="module" src="js/app.js"></script>

@@ -25,6 +25,7 @@ const DEFAULTS = {
   processing: true,
   autoNext: true,
   resume: true,
+  textSize: 'm',      // s | m | l | xl
 };
 
 export const prefs = (() => {
@@ -41,6 +42,7 @@ export function applyPrefs() {
   root.classList.toggle('no-anim', !prefs.animations);
   root.classList.toggle('fx3d', prefs.effects3d);
   root.classList.toggle('perf', prefs.performance);
+  root.dataset.text = ['s', 'm', 'l', 'xl'].includes(prefs.textSize) ? prefs.textSize : 'm';
 }
 
 function bytes(n) {
@@ -96,9 +98,14 @@ export class SettingsView {
   }
 
   async click(e) {
-    const t = e.target.closest('[data-theme-pick],[data-sub],[data-act],[data-back],[data-home]');
+    const t = e.target.closest('[data-theme-pick],[data-text-size],[data-sub],[data-act],[data-back],[data-home]');
     if (!t) return;
     const { api } = this;
+    if (t.dataset.textSize) {
+      prefs.textSize = t.dataset.textSize;
+      save(); applyPrefs(); this.renderSub();
+      return;
+    }
     if (t.dataset.themePick) {
       prefs.theme = t.dataset.themePick;
       save(); applyPrefs(); api.onPref('theme');
@@ -206,6 +213,10 @@ export class SettingsView {
             </button>`).join('')}
         </div>
         <section class="card pad">
+          <div class="sw-row text-size-row"><span class="sw-text">Taille du texte<small>Agrandit toute l’interface</small></span>
+            <div class="seg-mini">${[['s', 'A', 'Petit'], ['m', 'A', 'Normal'], ['l', 'A', 'Grand'], ['xl', 'A', 'Très grand']].map(([k, l, n], i) =>
+              `<button data-text-size="${k}" class="${prefs.textSize === k ? 'on' : ''}" style="font-size:${12 + i * 3}px" aria-label="${n}" aria-pressed="${prefs.textSize === k}">${l}</button>`).join('')}</div>
+          </div>
           ${sw('animations', 'Animations 60 FPS', 'Transitions fluides et écran de démarrage animé')}
           ${sw('effects3d', 'Effets 3D', 'Pochette en relief qui suit tes mouvements')}
           ${sw('performance', 'Mode Performance', 'Moins d’effets lumineux pour économiser la batterie')}
