@@ -9,6 +9,7 @@ import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
 applyPrefs();
+if (navigator.standalone) document.body.classList.add('is-standalone'); // ancien Safari iOS
 
 const $ = (id) => document.getElementById(id);
 const audio = $('audio');

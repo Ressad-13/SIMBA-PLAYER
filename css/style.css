@@ -784,6 +784,14 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .splash-bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--grad); box-shadow: 0 0 10px var(--glow-c); animation: load 1.5s ease forwards; }
 @keyframes load { to { width: 100%; } }
 
+/* App lancée depuis l'écran d'accueil : iOS affiche déjà l'écran de lancement
+   identique, on n'anime donc plus l'apparition (seule la barre se remplit). */
+@media (display-mode: standalone) {
+  .splash-logo img, .orbit, .splash-word, .splash-sub, .splash-tag { animation: none; }
+}
+body.is-standalone .splash-logo img, body.is-standalone .orbit, body.is-standalone .splash-word,
+body.is-standalone .splash-sub, body.is-standalone .splash-tag { animation: none; }
+
 /* ---------- Préférences ---------- */
 
 :root.no-anim *, :root.no-anim *::before, :root.no-anim *::after { animation: none !important; transition: none !important; }
