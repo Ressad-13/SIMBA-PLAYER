@@ -17,7 +17,7 @@ export function bgLog(msg) {
   try {
     const log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
     log.push(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`);
-    localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(-30)));
+    localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(-60)));
   } catch { /* ignore */ }
 }
 export function readBgLog() {
@@ -57,12 +57,16 @@ export class DualAudio extends EventTarget {
     // Si iOS met en pause le lecteur audible (interruption), on le note pour le diagnostic
     this.lastPauseCall = 0;
         for (const [el, name] of [[fx, 'SIMBA'], [nat, 'natif']]) {
+      const at = () => `${Math.floor(el.currentTime / 60)}:${String(Math.floor(el.currentTime % 60)).padStart(2, '0')}`;
+      const role = () => (el === this.el ? 'audible' : 'muet');
       el.addEventListener('pause', () => {
+        if (el.ended) return;
         const ours = Date.now() - this.lastPauseCall < 800;
-        if (el.ended || (ours && !document.hidden)) return;
-        bgLog(`${ours ? 'pause' : '⚠ pause imposée'} ${name}${el === this.el ? ' (audible)' : ' (muet)'}${document.hidden ? ' · masquée' : ''}`);
+        bgLog(`${ours ? '⏸ pause (toi)' : '⚠ PAUSE IMPOSÉE'} ${name} ${role()} à ${at()}${document.hidden ? ' · masquée' : ''}`);
       });
-      el.addEventListener('play', () => { if (document.hidden) bgLog(`lecture ${name} · masquée`); });
+      el.addEventListener('playing', () => bgLog(`▶ lecture ${name} ${role()} à ${at()}${document.hidden ? ' · masquée' : ''}`));
+      el.addEventListener('ended', () => bgLog(`fin du titre ${name} ${role()}${document.hidden ? ' · masquée' : ''}`));
+      el.addEventListener('stalled', () => { if (document.hidden) bgLog(`⚠ chargement bloqué ${name} · masquée`); });
       el.addEventListener('error', () => { if (el.getAttribute('src')) bgLog(`erreur ${name} : ${el.error?.code}`); });
     }
   }
