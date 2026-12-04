@@ -1,110 +1,130 @@
-// Visualiseurs néon (canvas). Utilise le spectre réel si disponible, sinon une animation douce.
+// Visualiseurs « bande » (sous le titre, Sound Intelligence).
+// Ils lisent la couche commune AudioFeatures et tournent sur la boucle partagée (features.js).
+//   - style 'spectrum' (ou 'center') : Spectrum Pro — courbe lissée en miroir, couches, lueur, pics ;
+//   - style 'bars' : capsules lumineuses (écran Sound Intelligence).
+// Sans analyse disponible, l'affichage reste au repos (ligne calme) : aucune fausse réaction.
 
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const ctxRef = { features: null, loop: null };
+export function setVisualContext(features, loop) { ctxRef.features = features; ctxRef.loop = loop; }
+
+export const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+export function fitCanvas(c, maxDpr = 2) {
+  const r = c.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, maxDpr);
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return { w, h, dpr };
+}
 
 export class Visualizer {
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{ getSpectrum: () => Uint8Array|null, isPlaying: () => boolean, style?: string, bars?: number }} opts
+   * @param {{ style?: 'spectrum'|'center'|'bars', bars?: number }} opts
    */
-  constructor(canvas, opts) {
+  constructor(canvas, opts = {}) {
     this.c = canvas;
     this.g = canvas.getContext('2d');
-    this.opts = opts;
-    this.style = opts.style || 'center';
-    this.levels = new Float32Array(opts.bars || 56);
-    this.running = false;
-    this.t = 0;
+    this.style = opts.style === 'bars' ? 'bars' : 'spectrum';
+    this.n = opts.bars || (this.style === 'bars' ? 30 : 64);
+    this.levels = new Float32Array(this.n);
+    this.peaks = new Float32Array(this.n);
+    this.spec = new Float32Array(this.n);
     this.lowPower = false;
-    this.loop = this.loop.bind(this);
+    this.unsub = null;
+    this.draw = this.draw.bind(this);
   }
 
-  start() {
-    if (this.running) return;
-    this.running = true;
-    this.last = 0;
-    requestAnimationFrame(this.loop);
-  }
+  start() { if (!this.unsub && ctxRef.loop) this.unsub = ctxRef.loop.add(this.draw); }
+  stop() { this.unsub?.(); this.unsub = null; }
 
-  stop() { this.running = false; }
-
-  resize() {
-    const r = this.c.getBoundingClientRect();
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
-    if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; }
-    return { w, h, dpr };
-  }
-
-  loop(now) {
-    if (!this.running) return;
-    requestAnimationFrame(this.loop);
-    if (this.lowPower && now - this.last < 33) return; // ~30 i/s en mode performance
-    this.last = now;
-    this.draw(now / 1000);
-  }
-
-  sample() {
-    const n = this.levels.length;
-    const spec = this.opts.getSpectrum();
-    const playing = this.opts.isPlaying();
-    const target = new Float32Array(n);
-    if (spec && playing) {
-      // Échelle logarithmique : graves → aigus
-      const maxBin = Math.floor(spec.length * 0.72);
-      const half = this.style === 'center' ? Math.ceil(n / 2) : n;
-      for (let i = 0; i < half; i++) {
-        const a = Math.floor(2 * (maxBin / 2) ** (i / half));
-        const b = Math.max(a + 1, Math.floor(2 * (maxBin / 2) ** ((i + 1) / half)));
-        let s = 0;
-        for (let k = a; k < b; k++) s += spec[k];
-        const v = (s / (b - a)) / 255;
-        const lvl = Math.min(1, v ** 1.4 * (1 + i / half * 0.9));
-        if (this.style === 'center') {
-          target[Math.floor(n / 2) - 1 - i] = lvl;
-          target[Math.floor(n / 2) + i] = lvl;
-        } else target[i] = lvl;
-      }
-    } else {
-      const t = this.t;
-      for (let i = 0; i < n; i++) {
-        const x = i / (n - 1);
-        const env = this.style === 'center' ? Math.exp(-((x - 0.5) ** 2) / 0.045) : 0.55 + 0.45 * Math.sin(x * 9);
-        const wob = playing ? 0.55 + 0.45 * Math.sin(t * 3.1 + i * 0.9) * Math.sin(t * 1.7 + i * 0.37) : 0.35;
-        target[i] = (0.12 + env * 0.85) * wob;
-      }
-    }
-    for (let i = 0; i < n; i++) {
-      const cur = this.levels[i];
-      this.levels[i] = cur + (target[i] - cur) * (target[i] > cur ? 0.55 : 0.18);
-    }
-  }
-
-  draw(t) {
-    this.t = t;
-    const { w, h, dpr } = this.resize();
-    if (!w || !h) return;
-    this.sample();
+  draw(t, dt) {
+    const fx = ctxRef.features?.update(t, dt);
+    if (!fx) return;
+    const { w, h, dpr } = fitCanvas(this.c, this.lowPower ? 1.5 : 2);
     const g = this.g;
     g.clearRect(0, 0, w, h);
-    const n = this.levels.length;
-    const gap = (this.style === 'center' ? 3 : 5) * dpr;
+    const n = this.n;
+    if (fx.live) fx.spectrum(n, this.spec); else this.spec.fill(0);
+    const up = 1 - Math.exp(-dt * 30), down = 1 - Math.exp(-dt * 5);
+    for (let i = 0; i < n; i++) {
+      const v = this.spec[i];
+      this.levels[i] += (v - this.levels[i]) * (v > this.levels[i] ? up : down);
+      this.peaks[i] = Math.max(this.levels[i], this.peaks[i] - dt * 0.35);
+    }
+    const v = css('--violet', '#8a3dff'), b = css('--blue', '#3b6dff'), c = css('--cyan', '#3cc8ff');
+    if (this.style === 'bars') this.drawBars(g, w, h, dpr, v, b, c);
+    else this.drawSpectrum(g, w, h, dpr, v, b, c, fx);
+  }
+
+  /** Spectrum Pro : courbe en miroir (graves au centre), trois couches et lueur. */
+  drawSpectrum(g, w, h, dpr, v, b, c, fx) {
+    const n = this.n;
+    const base = h * 0.98;
+    const pts = (arr, scale) => {
+      const out = [];
+      for (let i = -n + 1; i < n; i++) {
+        const k = Math.abs(i);
+        const x = w / 2 + (i / (n - 1)) * (w / 2);
+        out.push([x, base - Math.max(1.5 * dpr, arr[k] * h * 0.92 * scale)]);
+      }
+      return out;
+    };
+    const path = (p, close) => {
+      g.beginPath();
+      g.moveTo(p[0][0], close ? base : p[0][1]);
+      if (close) g.lineTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length; i++) {
+        const [x0, y0] = p[i - 1], [x1, y1] = p[i];
+        g.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+      }
+      const last = p[p.length - 1];
+      g.lineTo(last[0], last[1]);
+      if (close) { g.lineTo(last[0], base); g.closePath(); }
+    };
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, v); grad.addColorStop(0.3, b); grad.addColorStop(0.5, c); grad.addColorStop(0.7, b); grad.addColorStop(1, v);
+    // Couche de fond (pics maintenus), couche principale, ligne lumineuse
+    g.globalAlpha = 0.22;
+    g.fillStyle = grad;
+    path(pts(this.peaks, 1), true); g.fill();
+    g.globalAlpha = 0.55;
+    path(pts(this.levels, 0.82), true); g.fill();
+    g.globalAlpha = 1;
+    g.strokeStyle = grad;
+    g.lineWidth = 2 * dpr;
+    g.shadowColor = c;
+    g.shadowBlur = this.lowPower ? 0 : (6 + fx.beatPulse * 10) * dpr;
+    path(pts(this.levels, 0.82), false); g.stroke();
+    g.shadowBlur = 0;
+    // Ligne de base
+    g.globalAlpha = 0.35;
+    g.fillStyle = grad;
+    g.fillRect(0, base - dpr, w, dpr);
+    g.globalAlpha = 1;
+  }
+
+  /** Capsules lumineuses (Sound Intelligence). */
+  drawBars(g, w, h, dpr, v, b, c) {
+    const n = this.n;
+    const gap = 5 * dpr;
     const bw = Math.max(1, (w - gap * (n - 1)) / n);
     const grad = g.createLinearGradient(0, 0, w, 0);
-    const v = css('--violet') || '#8b3dff', b = css('--blue') || '#3d6bff', c = css('--cyan') || '#38c8ff';
-    grad.addColorStop(0, v);
-    grad.addColorStop(0.45, b);
-    grad.addColorStop(1, c);
+    grad.addColorStop(0, v); grad.addColorStop(0.5, b); grad.addColorStop(1, c);
     g.fillStyle = grad;
     g.shadowColor = c;
     g.shadowBlur = this.lowPower ? 0 : 8 * dpr;
     for (let i = 0; i < n; i++) {
-      const lh = Math.max(2 * dpr, this.levels[i] * h * 0.96);
-      const x = i * (bw + gap);
-      const r = Math.min(bw / 2, 2 * dpr);
+      const lh = Math.max(3 * dpr, this.levels[i] * h * 0.95);
+      const x = i * (bw + gap), r = Math.min(bw / 2, 3 * dpr);
       g.beginPath();
-      if (g.roundRect) g.roundRect(x, h - lh, bw, lh, [r, r, 0, 0]); else g.rect(x, h - lh, bw, lh);
+      if (g.roundRect) g.roundRect(x, h - lh, bw, lh, r); else g.rect(x, h - lh, bw, lh);
       g.fill();
+      // Pic maintenu
+      g.globalAlpha = 0.6;
+      g.fillRect(x, h - Math.max(3 * dpr, this.peaks[i] * h * 0.95) - 3 * dpr, bw, 1.5 * dpr);
+      g.globalAlpha = 1;
     }
+    g.shadowBlur = 0;
   }
 }
