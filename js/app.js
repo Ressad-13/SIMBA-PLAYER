@@ -1,5 +1,9 @@
 import { allTracks, putTrack, deleteTrack } from './db.js';
 import { Studio } from './studio.js';
+import { Tracker, StatsView } from './stats.js';
+import { prefs, applyPrefs, SettingsView } from './settings.js';
+
+applyPrefs();
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -33,6 +37,8 @@ const state = {
 };
 
 const studio = new Studio(els.audio);
+const tracker = new Tracker();
+let lastPosSave = 0;
 
 /* ---------- Helpers ---------- */
 
@@ -43,6 +49,7 @@ function saveSettings() {
   try {
     localStorage.setItem('simba:settings', JSON.stringify({
       shuffle: state.shuffle, repeat: state.repeat, lastId: state.currentId,
+      lastTime: prefs.resume ? Math.floor(state.pendingTime ?? els.audio.currentTime ?? 0) : 0,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -186,6 +193,7 @@ function load(id) {
   state.objectUrl = URL.createObjectURL(t.blob);
   els.audio.src = state.objectUrl;
   state.currentId = id;
+  tracker.newLoad();
   saveSettings();
   renderNowPlaying();
   renderList();
@@ -297,6 +305,19 @@ async function removeTrack(id) {
   renderNowPlaying();
 }
 
+async function clearLibrary() {
+  for (const t of state.tracks) await deleteTrack(t.id);
+  els.audio.pause();
+  els.audio.removeAttribute('src');
+  els.audio.load();
+  if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
+  Object.assign(state, { tracks: [], history: [], currentId: null, objectUrl: null });
+  saveSettings();
+  renderProgress();
+  renderList();
+  renderNowPlaying();
+}
+
 async function toggleFavorite() {
   const t = currentTrack();
   if (!t) return;
@@ -351,12 +372,18 @@ els.progress.addEventListener('change', () => {
   renderProgress();
 });
 
-els.audio.addEventListener('timeupdate', renderProgress);
+els.audio.addEventListener('timeupdate', () => {
+  renderProgress();
+  tracker.tick(currentTrack(), !els.audio.paused && !state.seeking);
+  if (prefs.resume && Date.now() - lastPosSave > 5000) { lastPosSave = Date.now(); saveSettings(); }
+});
 els.audio.addEventListener('loadedmetadata', renderProgress);
 els.audio.addEventListener('play', renderPlayState);
-els.audio.addEventListener('pause', renderPlayState);
+els.audio.addEventListener('pause', () => { renderPlayState(); tracker.pause(); saveSettings(); });
 els.audio.addEventListener('ended', () => {
-  if (state.repeat === 'one') { els.audio.currentTime = 0; play(); return; }
+  tracker.ended(currentTrack());
+  if (state.repeat === 'one') { els.audio.currentTime = 0; tracker.newLoad(); play(); return; }
+  if (!prefs.autoNext && state.repeat === 'off') { els.audio.currentTime = 0; return; }
   next({ auto: true });
 });
 els.audio.addEventListener('error', () => {
@@ -364,6 +391,43 @@ els.audio.addEventListener('error', () => {
 });
 
 $('studioButton').addEventListener('click', () => studio.open());
+
+/* ---------- Navigation ---------- */
+
+const statsView = new StatsView($('view-stats'));
+const settingsView = new SettingsView($('view-settings'), {
+  getTracks: () => state.tracks,
+  clearLibrary,
+  openStudio: () => studio.open(),
+  openPicker,
+  toast,
+  onChange: () => {},
+});
+
+function show(view) {
+  document.querySelectorAll('.view').forEach((v) => {
+    const on = v.id === `view-${view}`;
+    v.hidden = !on;
+    v.classList.toggle('active', on);
+  });
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.view === view;
+    t.classList.toggle('active', on);
+    if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
+  if (view === 'stats') statsView.render();
+  if (view === 'settings') settingsView.render();
+  scrollTo({ top: 0 });
+  if (location.hash !== `#${view}`) history.replaceState(null, '', view === 'home' ? location.pathname : `#${view}`);
+}
+addEventListener('hashchange', () => {
+  const v = location.hash.slice(1);
+  show(['stats', 'settings'].includes(v) ? v : 'home');
+});
+document.querySelector('.tabbar').addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (tab) show(tab.dataset.view);
+});
 
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea')) return;
@@ -395,8 +459,19 @@ if ('mediaSession' in navigator) {
     toast('Bibliothèque indisponible (navigation privée ?)');
   }
   renderList();
-  if (settings.lastId && state.tracks.some((t) => t.id === settings.lastId)) load(settings.lastId);
-  else renderNowPlaying();
+  if (settings.lastId && state.tracks.some((t) => t.id === settings.lastId)) {
+    if (prefs.resume && settings.lastTime > 0) {
+      state.pendingTime = settings.lastTime;
+      els.audio.addEventListener('loadedmetadata', () => {
+        if (state.pendingTime < els.audio.duration - 1) els.audio.currentTime = state.pendingTime;
+        state.pendingTime = null;
+      }, { once: true });
+    }
+    load(settings.lastId);
+  } else renderNowPlaying();
+
+  const start = location.hash.slice(1);
+  if (['stats', 'settings'].includes(start)) show(start);
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});

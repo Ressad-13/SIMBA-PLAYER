@@ -20,6 +20,7 @@
   </header>
 
   <main>
+   <div id="view-home" class="view active">
     <section class="hero">
       <p class="eyebrow">YOUR MUSIC. YOUR RULES.</p>
       <h1>Feel the<br><span>sound.</span></h1>
@@ -52,6 +53,10 @@
       </div>
       <button id="studioButton" class="round-button">↗</button>
     </section>
+   </div>
+
+    <div id="view-stats" class="view" hidden></div>
+    <div id="view-settings" class="view" hidden></div>
   </main>
 
   <section class="player">
@@ -77,6 +82,11 @@
       <button id="nextButton" class="icon-button" aria-label="Suivant">▶|</button>
       <button id="repeatButton" class="icon-button" aria-label="Répéter">↻</button>
     </div>
+    <nav class="tabbar" aria-label="Navigation">
+      <button class="tab active" data-view="home" aria-current="page"><span class="tab-icon">⌂</span>Accueil</button>
+      <button class="tab" data-view="stats"><span class="tab-icon bars-icon"><i></i><i></i><i></i><i></i></span>Statistiques</button>
+      <button class="tab" data-view="settings"><span class="tab-icon">⚙</span>Paramètres</button>
+    </nav>
   </section>
 
   <audio id="audio" preload="metadata"></audio>

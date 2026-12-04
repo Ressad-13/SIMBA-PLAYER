@@ -1,7 +1,7 @@
 // Service worker : met l'interface en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v2';
+const CACHE = 'simba-v3';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/studio.js',
+  './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/studio.js', 'js/stats.js', 'js/settings.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/logo.svg',
 ];
 
