@@ -10,7 +10,7 @@ import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
 import { parseLyrics, lineAt, matchLyricsFile } from './lyrics.js';
 import { openRecap } from './recap.js';
-import { ExperienceView } from './lab.js';
+import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
@@ -193,7 +193,6 @@ function push(id) {
 }
 function hidePush(id) {
   const el = $(id);
-  if (id === 'screen-lab') labView.hide(); // arrête l'animation du LAB
   el.classList.remove('in');
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 320 : 0);
 }
@@ -1304,26 +1303,23 @@ function applyVisualPrefs() {
   if (overlayStack.includes('player')) { stopPlayerFx(); startPlayerFx(); }
 }
 
-/* ---------- SIMBA LAB ---------- */
+/* ======================= SIMBA LAB ======================= */
 
-const labView = new ExperienceView($('screen-lab') || document.createElement('section'), {
+views.experience = new ExperienceView($('experience'), {
   getTracks: () => state.tracks,
-  close: back,
-  toast,
-  playFrom,
   getSpectrum: () => engine.spectrum(),
+  playFrom: (ids, id) => playFrom(ids, id),
+  toast,
+  close: closeOverlay,
+  // Live Visuals : spectre utilisé seulement si l'analyse est réellement active
   isLive: () => engine.active && engine.ctx.state === 'running' && !audio.paused && !audio.native,
+  // « Changer l'ambiance » : thème suivant de l'app (réglage mémorisé)
   nextTheme: () => {
     const ids = Object.keys(THEMES);
     const nextId = ids[(ids.indexOf(prefs.theme) + 1) % ids.length];
     settingsView.setPref('theme', nextId);
     return THEMES[nextId].name;
   },
-});
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('[data-open-lab]')) return;
-  labView.show();
-  push('screen-lab');
 });
 
 views.intelligence = new IntelligenceView($('intelligence'), {
