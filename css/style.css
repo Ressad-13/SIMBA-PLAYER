@@ -692,6 +692,9 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .theme-big.on { color: #fff; font-weight: 700; }
 .theme-big.on img { border-color: var(--cyan); box-shadow: 0 0 16px var(--glow-c); }
 
+.sub-title { font-size: 14px; color: var(--muted); font-weight: 600; margin: 18px 4px 8px; }
+.bg-log { margin: 8px 0 6px; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, .35); color: #b9bdda; font: 11px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.kv b.ua { font-weight: 600; }
 .kv { display: flex; justify-content: space-between; padding: 11px 0; font-size: 14px; }
 .kv + .kv { border-top: 1px solid rgba(255, 255, 255, .06); }
 .kv span { color: var(--muted); }

@@ -1,33 +1,45 @@
 // Lecture fiable en arrière-plan sur iPhone.
 //
 // Sur iOS, un <audio> branché sur Web Audio (égaliseur, visualiseur) devient muet quand l'écran
-// se verrouille ou que l'app passe en arrière-plan : iOS suspend l'AudioContext. Un <audio>
-// « natif », lui, continue de jouer. Cette classe utilise donc deux éléments :
-//   - `fx`  : branché sur le moteur SIMBA (premier plan, égaliseur et effets) ;
-//   - `nat` : jamais branché, prend le relais en arrière-plan et pendant AirPlay.
-// Elle se comporte comme un seul élément audio pour le reste de l'application.
+// se verrouille : iOS suspend l'AudioContext. Un <audio> « natif », lui, continue de jouer.
+//
+// Stratégie « miroir » : deux éléments jouent en même temps, synchronisés.
+//   - `fx`  : branché sur le moteur SIMBA, audible au premier plan ;
+//   - `nat` : jamais branché, joue en silencieux (muted) au premier plan.
+// Au verrouillage, on rend simplement le son à `nat` (aucun play() à lancer en arrière-plan,
+// donc rien qu'iOS puisse refuser) et on coupe `fx`. Au retour, on fait l'inverse.
 
 const FORWARD = ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'pause', 'ended', 'error', 'ratechange', 'seeking', 'seeked'];
-// Petit WAV silencieux pour « déverrouiller » l'élément natif lors d'un geste de l'utilisateur
-const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+const DRIFT = 0.3; // écart toléré entre les deux lecteurs (s)
+const LOG_KEY = 'simba:bglog';
+
+export function bgLog(msg) {
+  try {
+    const log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
+    log.push(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`);
+    localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(-30)));
+  } catch { /* ignore */ }
+}
+export function readBgLog() {
+  try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch { return []; }
+}
 
 export class DualAudio extends EventTarget {
   constructor(fx, nat) {
     super();
     this.fx = fx;
     this.nat = nat;
-    this.el = fx;
-    this.unlocked = false;
+    this.el = fx;            // lecteur audible / de référence
     this.wireless = false;
-    this.switching = false;
+    this.useMirror = () => true; // faux si le moteur SIMBA n'est pas actif (un seul lecteur suffit)
     this.wantsNative = () => false;
+    nat.muted = true;
 
     for (const el of [fx, nat]) {
       el.playsInline = true;
+      el.setAttribute('playsinline', '');
       for (const type of FORWARD) {
-        el.addEventListener(type, () => {
-          if (el === this.el && !(this.switching && (type === 'pause' || type === 'play'))) this.dispatchEvent(new Event(type));
-        });
+        el.addEventListener(type, () => { if (el === this.el) this.dispatchEvent(new Event(type)); });
       }
       el.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
         const ev = new Event('webkitplaybacktargetavailabilitychanged');
@@ -39,14 +51,31 @@ export class DualAudio extends EventTarget {
         this.sync();
       });
     }
+    // Garde le lecteur silencieux calé sur le lecteur audible
+    fx.addEventListener('timeupdate', () => this.keepInSync());
+    nat.addEventListener('timeupdate', () => this.keepInSync());
+    // Si iOS met en pause le lecteur audible (interruption), on le note pour le diagnostic
+    this.lastPauseCall = 0;
+    const external = (el) => el === this.el && document.hidden && !el.ended && Date.now() - this.lastPauseCall > 800;
+    fx.addEventListener('pause', () => { if (external(fx)) bgLog('⚠ iOS a mis SIMBA Sound en pause'); });
+    nat.addEventListener('pause', () => { if (external(nat)) bgLog('⚠ iOS a mis le lecteur natif en pause'); });
   }
+
+  get other() { return this.el === this.fx ? this.nat : this.fx; }
+  get native() { return this.el === this.nat; }
 
   /* ---------- Interface d'un élément audio ---------- */
 
   get src() { return this.el.src; }
-  set src(v) { this.el.src = v; }
+  set src(v) {
+    this.fx.src = v;
+    if (this.useMirror() || this.el === this.nat) this.nat.src = v;
+  }
   get currentTime() { return this.el.currentTime; }
-  set currentTime(v) { this.el.currentTime = v; }
+  set currentTime(v) {
+    this.el.currentTime = v;
+    if (this.other.getAttribute('src')) { try { this.other.currentTime = v; } catch { /* ignore */ } }
+  }
   get duration() { return this.el.duration; }
   get paused() { return this.el.paused; }
   get ended() { return this.el.ended; }
@@ -59,67 +88,66 @@ export class DualAudio extends EventTarget {
   getAttribute(n) { return this.el.getAttribute(n); }
   removeAttribute(n) { this.fx.removeAttribute(n); this.nat.removeAttribute(n); }
   load() { this.fx.load(); this.nat.load(); }
-  pause() { this.el.pause(); }
-  play() {
-    this.unlock();
-    return this.el.play();
-  }
   webkitShowPlaybackTargetPicker() { this.el.webkitShowPlaybackTargetPicker(); }
 
-  /** Vrai si la lecture passe actuellement par le lecteur natif (sans effets). */
-  get native() { return this.el === this.nat; }
-
-  /* ---------- Relais entre les deux lecteurs ---------- */
-
-  /**
-   * iOS n'autorise un élément audio à démarrer sans geste que s'il a déjà joué une fois
-   * pendant un geste : on joue un silence sur le lecteur natif au premier appui sur Lecture.
-   */
-  unlock() {
-    if (this.unlocked || this.el === this.nat) return;
-    const n = this.nat;
-    n.muted = true;
-    n.src = SILENCE;
-    const p = n.play();
-    const done = () => {
-      if (this.el !== n) { n.pause(); n.removeAttribute('src'); n.load(); }
-      n.muted = false;
-    };
-    if (p?.then) p.then(() => { this.unlocked = true; done(); }).catch(done); else done();
+  /** Les deux lecteurs démarrent dans le même geste : iOS les autorise tous les deux. */
+  play() {
+    const main = this.el.play();
+    const o = this.other;
+    const src = this.el.getAttribute('src');
+    if ((this.useMirror() || this.el === this.nat) && src) {
+      if (o.getAttribute('src') !== src) o.src = src;
+      if (o === this.nat) o.muted = true;
+      try { o.currentTime = this.el.currentTime; } catch { /* ignore */ }
+      o.play()?.catch?.((e) => bgLog(`miroir refusé : ${e.name}`));
+    }
+    return main;
   }
 
-  /** Choisit le bon lecteur selon la situation (arrière-plan, AirPlay…). */
+  pause() { this.lastPauseCall = Date.now(); this.fx.pause(); this.nat.pause(); }
+
+  keepInSync() {
+    const a = this.el, b = this.other;
+    if (b.paused || a.paused || !b.getAttribute('src')) return;
+    if (b.getAttribute('src') !== a.getAttribute('src')) return;
+    if (Math.abs(a.currentTime - b.currentTime) > DRIFT) { try { b.currentTime = a.currentTime; } catch { /* ignore */ } }
+  }
+
+  /* ---------- Relais ---------- */
+
   sync() {
     return this.switchTo(this.wantsNative() || this.wireless ? this.nat : this.fx);
   }
 
   async switchTo(target) {
     const from = this.el;
-    if (target === from || this.switching) return;
+    if (target === from) return;
     const src = from.getAttribute('src');
-    if (!src || src === SILENCE) { this.el = target; return; }
-    const playing = !from.paused && !from.ended;
+    const playing = !!src && !from.paused && !from.ended;
     const t = from.currentTime;
-    this.switching = true;
     this.el = target;
-    if (target.getAttribute('src') !== src) target.src = src;
+
+    if (src && target.getAttribute('src') !== src) target.src = src;
+    if (src && Math.abs(target.currentTime - t) > DRIFT) { try { target.currentTime = t; } catch { /* ignore */ } }
     target.playbackRate = from.playbackRate;
-    const seek = () => { try { target.currentTime = t; } catch { /* ignore */ } };
-    if (target.readyState >= 1) seek(); else { seek(); target.addEventListener('loadedmetadata', seek, { once: true }); }
-    if (playing) {
-      try {
-        await target.play();
-        from.pause();
-      } catch (e) {
-        // Le relais a échoué : on garde l'ancien lecteur
-        console.warn('Relais audio impossible', e);
-        this.el = from;
-        target.pause();
+
+    // Rendre le son au nouveau lecteur, couper l'ancien
+    target.muted = false;
+    from.muted = true;
+
+    if (playing && target.paused) {
+      try { await target.play(); bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} (démarré)`); } catch (e) {
+        bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} refusé : ${e.name}`);
+        // On retombe sur l'ancien lecteur plutôt que de couper la musique
+        this.el = from; from.muted = false;
+        return;
       }
-    } else {
-      from.pause();
+    } else if (playing) {
+      bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} (son rendu)`);
     }
-    this.switching = false;
+    if (target === this.fx) { this.fx.muted = false; this.nat.muted = true; }
+    if (!this.useMirror() && from === this.nat && target === this.fx) from.pause();
+
     this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('handoff'));
@@ -129,6 +157,7 @@ export class DualAudio extends EventTarget {
 /** iOS 17+ : déclare une session « lecture » (arrière-plan, ignore le bouton silencieux). */
 export function claimPlaybackSession() {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return true; }
   } catch { /* non pris en charge */ }
+  return false;
 }

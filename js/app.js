@@ -6,7 +6,7 @@ import { Tracker, StatsView, topTrackIds } from './stats.js';
 import { prefs, applyPrefs, SettingsView } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
-import { DualAudio, claimPlaybackSession } from './player.js';
+import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -17,7 +17,7 @@ const $ = (id) => document.getElementById(id);
 const fxAudio = $('audio');
 // Deux lecteurs : SIMBA Sound au premier plan, lecteur natif iOS en arrière-plan (voir player.js)
 const audio = new DualAudio(fxAudio, $('audioBg'));
-claimPlaybackSession();
+const hasAudioSession = claimPlaybackSession();
 
 /* ======================= État ======================= */
 
@@ -52,7 +52,9 @@ function saveState() {
 const engine = new Engine(fxAudio);
 // Le lecteur natif prend le relais dès que l'app n'est plus visible (écran verrouillé, autre app)
 audio.wantsNative = () => document.hidden && engine.active;
+audio.useMirror = () => engine.active;
 function onVisibility() {
+  if (engine.active && !audio.paused) bgLog(document.hidden ? 'app masquée (verrouillage / autre app)' : 'retour dans l’app');
   if (!document.hidden) engine.resume();
   audio.sync().then(() => {
     if (!audio.native && engine.active) { state.fadingOut = false; engine.fadeTo(1, 0.08); }
