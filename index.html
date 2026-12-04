@@ -199,6 +199,31 @@
   <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff,.lrc,.txt" multiple hidden>
   <audio id="audio" preload="metadata" playsinline></audio>
   <audio id="audioBg" preload="auto" playsinline></audio>
+  <script>
+    // Filet de sécurité : si le démarrage échoue (fichiers d'anciennes et nouvelles versions mélangés,
+    // erreur inattendue), on ne reste jamais bloqué sur l'écran de démarrage.
+    (function () {
+      var shown = false;
+      function rescue(msg) {
+        if (shown) return; shown = true;
+        var s = document.getElementById('splash'); if (s) s.remove();
+        var d = document.createElement('div');
+        d.className = 'boot-error';
+        d.innerHTML = '<img src="icons/logo.svg" alt=""><h2>SIMBA se met à jour</h2><p>' + (msg || 'Le démarrage a été interrompu.') +
+          '</p><button type="button">Recharger</button><small>Ta musique et tes réglages sont conservés.</small>';
+        d.querySelector('button').onclick = function () { location.reload(); };
+        document.body.appendChild(d);
+      }
+      window.__simbaRescue = rescue;
+      window.addEventListener('error', function (e) {
+        if (!window.__simbaReady) rescue('Une nouvelle version vient d’être publiée.');
+      });
+      window.addEventListener('unhandledrejection', function () {
+        if (!window.__simbaReady) rescue('Une nouvelle version vient d’être publiée.');
+      });
+      setTimeout(function () { if (!window.__simbaReady) rescue('Le démarrage prend trop de temps.'); }, 9000);
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
