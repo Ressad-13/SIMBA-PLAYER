@@ -9,7 +9,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '22 · Bluetooth'; // à faire évoluer avec le cache du service worker
+export const BUILD = '23 · Dual Playback'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -49,6 +49,10 @@ const DEFAULTS = {
   customTheme: { violet: '#8a3dff', blue: '#3b6dff', cyan: '#3cc8ff' },
   bg: 'nebula',       // nebula | deep | plain | aurora
   importSkipDup: true,
+  // SIMBA Dual Playback
+  videoMode: 'video',  // video | audio (AUDIO ONLY)
+  videoBright: 100,    // luminosité de l'image (%), pas celle de l'écran
+  avOffset: 0,         // décalage image / son (ms), en plus de la compensation automatique
   autoAnalyze: true,
 };
 const NESTED = ['gestures', 'wake', 'mini', 'customTheme'];
@@ -113,6 +117,15 @@ export const BT_TESTS = [
   ['lockscreen', 'Écran verrouillé : titre, pochette et boutons fonctionnent'],
   ['switch', 'Changement haut-parleur ↔ écouteurs depuis le Centre de contrôle'],
   ['volume', 'Volume réglé depuis les écouteurs ou les boutons de l’iPhone'],
+  ['v-play', 'Vidéo : import d’un MP4/MOV depuis Fichiers, miniature et lecture normale (image + son)'],
+  ['v-toaudio', 'Vidéo : VIDEO → AUDIO ONLY, l’image disparaît, le son continue sans coupure'],
+  ['v-tovideo', 'Vidéo : AUDIO ONLY → VIDEO, l’image revient à la bonne position'],
+  ['v-sync', 'Vidéo : image et son bien synchronisés (avec et sans écouteurs Bluetooth)'],
+  ['v-bg', 'Vidéo en AUDIO ONLY, écran verrouillé : le son continue'],
+  ['v-remote', 'Vidéo : commandes des écouteurs et de l’écran verrouillé'],
+  ['v-mixed', 'Playlist mêlant audio et vidéo : enchaînement correct'],
+  ['v-full', 'Vidéo : plein écran, pivoter, luminosité de l’image'],
+  ['v-bad', 'Fichier vidéo non compatible : message clair, rien d’importé'],
 ];
 const BT_KEY = 'simba:bttest';
 const btResults = () => { try { return JSON.parse(localStorage.getItem(BT_KEY)) || {}; } catch { return {}; } };
@@ -164,6 +177,11 @@ export class SettingsView {
       });
       el.addEventListener('click', (e) => this.click(e));
       el.addEventListener('input', (e) => {
+        if (e.target.dataset.av !== undefined) {
+          prefs.avOffset = Number(e.target.value); save();
+          e.target.closest('.range-row').querySelector('[data-av-out]').textContent = `${prefs.avOffset > 0 ? '+' : ''}${prefs.avOffset} ms`;
+          return;
+        }
         const r = e.target.dataset.range;
         if (!r) return;
         e.target.closest('.range-row').querySelector('b').textContent = `${e.target.value}%`;
@@ -181,6 +199,8 @@ export class SettingsView {
   }
 
   async click(e) {
+    const vm = e.target.closest('[data-vmode-def]');
+    if (vm) { this.setPref('videoMode', vm.dataset.vmodeDef); this.renderSub(); return; }
     const bt = e.target.closest('[data-bt]');
     if (bt) {
       const r = btResults(); r[bt.dataset.bt] = bt.dataset.res;
@@ -358,6 +378,13 @@ export class SettingsView {
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>SIMBA Sound Intelligence</span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="eq"><span class="li-icon">${I.wave}</span><span>Égaliseur avancé</span><span class="chev">${I.chevron}</span></button>
         </section>
+        <h3 class="sub-title">Vidéos</h3>
+        <section class="card pad">
+          <div class="sw-row"><span class="sw-text">Mode de lecture des vidéos<small>Modifiable à tout moment dans Lecture en cours</small></span>
+            <div class="seg-mini wide">${[['video', 'Vidéo'], ['audio', 'Audio only']].map(([k, l]) => `<button data-vmode-def="${k}" class="${(prefs.videoMode === 'audio' ? 'audio' : 'video') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <label class="range-row"><span>Décalage image / son<b data-av-out>${prefs.avOffset > 0 ? '+' : ''}${prefs.avOffset} ms</b></span><input type="range" min="-400" max="400" step="20" value="${prefs.avOffset}" data-av></label>
+          <p class="note small">La latence du traitement audio et des écouteurs Bluetooth est compensée automatiquement quand iOS la communique. Si l’image est en avance (valeur +) ou en retard (valeur −) sur le son, ajuste ici.</p>
+        </section>
         <h3 class="sub-title">Écouteurs sans fil &amp; Bluetooth</h3>
         <section class="card pad">
           ${(() => { const r = this.api.routeInfo?.() || {}; return `
@@ -368,7 +395,7 @@ export class SettingsView {
           <div class="kv"><span>Changements de sortie détectés</span><b>${r.changes ?? 0}</b></div>`; })()}
           <p class="note small">La sortie (AirPods, casque, haut-parleur) est choisie par iOS : Centre de contrôle › icône AirPlay de la carte « En cours de lecture ». SIMBA suit ce choix, sans permission Bluetooth.</p>
         </section>
-        <h3 class="sub-title">Test Bluetooth guidé</h3>
+        <h3 class="sub-title">Tests guidés : Bluetooth &amp; vidéo</h3>
         <section class="card pad bt-test">
           <p class="note small">Fais chaque test sur ton iPhone, puis touche ✓ ou ✗. Ensuite « Copier le rapport » et envoie-le moi : il contient les résultats et le journal technique (aucune donnée personnelle, aucun envoi automatique).</p>
           ${BT_TESTS.map(([id, label], i) => `<div class="bt-step"><span><b>${i + 1}.</b> ${label}</span><span class="bt-btns">

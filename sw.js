@@ -1,10 +1,10 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v22';
+const CACHE = 'simba-v23';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/stats.js',
   'js/settings.js', 'js/sound.js', 'js/nowplaying.js', 'js/player.js', 'js/lyrics.js', 'js/recap.js', 'js/features.js', 'js/scene.js', 'js/experience.js', 'js/icons.js', 'js/util.js',
-  'js/dj.js', 'js/crossfade.js', 'js/library.js', 'js/downloads.js', 'js/voice.js', 'js/vinyl.js', 'js/tools.js', 'js/route.js',
+  'js/dj.js', 'js/crossfade.js', 'js/library.js', 'js/downloads.js', 'js/voice.js', 'js/vinyl.js', 'js/tools.js', 'js/route.js', 'js/video.js',
   'assets/simba-icon.svg', 'icons/logo.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'assets/cover-moon.jpg', 'assets/cover-blue.jpg', 'assets/cover-violet.jpg', 'assets/cover-fire.jpg',
   'assets/brain.jpg', 'assets/splash-lake.jpg',

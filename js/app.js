@@ -13,6 +13,7 @@ import { openRecap } from './recap.js';
 import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { AudioRoute } from './route.js';
+import { VideoView, isVideoFile, probeVideo, resLabel } from './video.js';
 import { SmartCrossfade } from './crossfade.js';
 import { Analyzer, autoGainFor, suggestNext } from './dj.js';
 import { ToolsView } from './tools.js';
@@ -31,6 +32,11 @@ const fxAudio = $('audio');
 // Deux lecteurs : SIMBA Sound au premier plan, lecteur natif iOS en arrière-plan (voir player.js)
 const audio = new DualAudio(fxAudio, $('audioBg'));
 const hasAudioSession = claimPlaybackSession();
+// Fichier vidéo lu en AUDIO ONLY : les lecteurs audio désactivent la piste image (rien n'est décodé
+// ni affiché, le fichier n'est pas modifié) — favorise la lecture en arrière-plan sur iOS.
+for (const el of [fxAudio, $('audioBg')]) {
+  el.addEventListener('loadedmetadata', () => { try { for (const vt of el.videoTracks || []) vt.selected = false; } catch { /* non pris en charge */ } });
+}
 
 /* ======================= État ======================= */
 
@@ -156,6 +162,7 @@ const xf = new SmartCrossfade({
   engine, audio, fxEl: fxAudio,
   peekNext: () => byId(plannedNext()),
   canRun: () => !document.hidden && !audio.native && !engineDown && state.repeat !== 'one'
+    && !(prefs.videoMode !== 'audio' && (current()?.kind === 'video' || byId(plannedNext())?.kind === 'video'))
     && (prefs.autoNext || state.repeat === 'all') && !np.stopAtEnd,
   urlFor: (t) => URL.createObjectURL(t.blob),
 });
@@ -339,7 +346,7 @@ function rowHtml(t, ctx) {
   return `
     <div class="t-row${active ? ' active' : ''}" data-id="${t.id}" data-ctx="${esc(ctx)}" role="button" tabindex="0">
       <img class="t-art" src="${artFor(t.id)}" alt="" loading="lazy">
-      <div class="t-meta"><strong>${esc(t.title)}</strong><span>${esc(t.artist)}${t.duration ? ` · ${fmtTime(t.duration)}` : ''}</span></div>
+      <div class="t-meta"><strong>${esc(t.title)}</strong><span>${t.kind === 'video' ? '<em class="t-badge">VIDÉO</em>' : ''}${esc(t.artist)}${t.duration ? ` · ${fmtTime(t.duration)}` : ''}</span></div>
       ${active && !audio.paused ? '<span class="t-eq"><i></i><i></i><i></i></span>' : ''}
       <button class="t-fav${t.favorite ? ' on' : ''}" data-fav="${t.id}" aria-label="Favori">${t.favorite ? I.heartFill : I.heart}</button>
       <button class="t-more" data-menu="${t.id}" aria-label="Options">${I.dots}</button>
@@ -361,6 +368,7 @@ document.addEventListener('click', (e) => {
   if (row) {
     if (row.dataset.id === state.currentId) { togglePlay(); return; }
     playFrom(ctxLists.get(row.dataset.ctx) || [row.dataset.id], row.dataset.id);
+    openIfVideo(row.dataset.id);
   }
 });
 document.addEventListener('keydown', (e) => {
@@ -437,6 +445,8 @@ function sortedTracks(sort = state.sort) {
   if (sort === 'recent') list.sort((a, b) => b.added - a.added);
   if (sort === 'az') list.sort((a, b) => coll.compare(a.title, b.title));
   if (sort === 'artist') list.sort((a, b) => coll.compare(a.artist, b.artist) || coll.compare(a.title, b.title));
+  if (sort === 'video') return list.filter((t) => t.kind === 'video').sort((a, b) => b.added - a.added);
+  if (sort === 'audio') return list.filter((t) => t.kind !== 'video').sort((a, b) => b.added - a.added);
   if (sort === 'fav') return list.filter((t) => t.favorite).sort((a, b) => b.added - a.added);
   return list;
 }
@@ -539,6 +549,22 @@ function renderCollection() {
         <img src="${artFor(list[0].id)}" alt="" loading="lazy">
         <strong>${esc(name)}</strong><span>${esc(new Set(list.map((t) => t.artist)).size > 1 ? 'Artistes variés' : list[0].artist)}</span>
       </button>`).join('')}</div>` : emptyLib();
+  } else if (kind === 'videos') {
+    title = 'Vidéos';
+    const list = sortedTracks('video');
+    ctxLists.set('videos', list.map((t) => t.id));
+    body = list.length ? `
+      <div class="detail-actions vid-actions">
+        <button class="glow-btn small" data-play-all>${I.play} Tout lire</button>
+        <button class="outline-btn small" data-shuffle-all>${I.shuffle} Aléatoire</button>
+      </div>
+      <div class="video-grid">${list.map((t) => `
+        <div class="v-card${t.id === state.currentId ? ' active' : ''}" data-vid="${t.id}" role="button" tabindex="0">
+          <div class="v-thumb"><img src="${artFor(t.id)}" alt="" loading="lazy"><span class="v-dur">${fmtTime(t.duration || 0)}</span>${t.width ? `<span class="v-res">${resLabel(t.width, t.height)}</span>` : ''}</div>
+          <strong>${esc(t.title)}</strong><span>${esc((t.name || '').split('.').pop().toUpperCase())} · ${(t.blob?.size || 0) < 1e7 ? ((t.blob?.size || 0) / 1e6).toFixed(1) : Math.round((t.blob?.size || 0) / 1e6)} Mo</span>
+          <button class="t-more" data-menu="${t.id}" aria-label="Options">${I.dots}</button>
+        </div>`).join('')}</div>`
+      : `<div class="empty-card"><img src="assets/cover-moon.jpg" alt=""><h3>Aucune vidéo</h3><p>Importe des vidéos MP4, MOV ou M4V depuis l’app Fichiers : tu pourras les regarder, ou n’écouter que le son.</p><button class="glow-btn" data-action="import">Importer</button></div>`;
   } else if (kind === 'mix') {
     title = 'Mix Intelligent';
     const list = (mixIds || buildMix()).map(byId).filter(Boolean);
@@ -566,12 +592,18 @@ function renderCollection() {
 }
 
 collEl.addEventListener('click', (e) => {
+  const vc = e.target.closest('[data-vid]');
+  if (vc && !e.target.closest('[data-menu]')) {
+    if (vc.dataset.vid === state.currentId) { if (audio.paused) play(); openIfVideo(vc.dataset.vid); return; }
+    playFrom(ctxLists.get('videos'), vc.dataset.vid); openIfVideo(vc.dataset.vid);
+    return;
+  }
   const t = e.target.closest('[data-back],[data-go],[data-play-all],[data-shuffle-all],[data-new-playlist],[data-remix],[data-rename],[data-delete-pl]');
   if (!t) return;
   if ('back' in t.dataset) back();
   else if (t.dataset.go) openCollection(t.dataset.go);
   else if ('playAll' in t.dataset || 'shuffleAll' in t.dataset) {
-    const ids = ctxLists.get(collStack.at(-1) === 'mix' ? 'mix' : collStack.at(-1)) || [];
+    const ids = ctxLists.get(collStack.at(-1)) || [];
     if (!ids.length) return;
     state.shuffle = 'shuffleAll' in t.dataset; renderModes(); saveState();
     playFrom(ids, state.shuffle ? ids[Math.floor(Math.random() * ids.length)] : ids[0]);
@@ -856,6 +888,7 @@ function load(id) {
     audio.addEventListener('loadedmetadata', () => { if (xfResume != null) audio.currentTime = Math.min(xf.el.currentTime + 0.05, (audio.duration || 1) - 0.5); }, { once: true });
   }
   state.currentId = id;
+  videoView.setSource(t.kind === 'video' ? state.objectUrl : null, t.kind === 'video' ? artFor(t.id) : '');
   state.fadingOut = false;
   state.plan = null;
   tracker.newLoad();
@@ -979,10 +1012,10 @@ async function enrich(track, file) {
   const tags = await readTags(file);
   const fromName = parseName(track.name || '');
   track.title = tags.title?.trim() || fromName.title;
-  track.artist = tags.artist?.trim() || fromName.artist;
+  track.artist = tags.artist?.trim() || (track.kind === 'video' && fromName.artist === 'Artiste inconnu' ? 'Vidéo' : fromName.artist);
   track.album = tags.album?.trim() || '';
   track.genre = tags.genre?.trim() || '';
-  track.art = tags.picture || null;
+  track.art = tags.picture || (track.kind === 'video' ? track.art || null : null); // vidéo : miniature générée
   track.rg = tags.rg ?? null;
   if (tags.lyrics) track.lyrics = tags.lyrics;
   track.tagged = 2;
@@ -992,8 +1025,9 @@ async function enrich(track, file) {
 async function importFiles(files) {
   const all = [...files];
   const lyricFiles = all.filter((f) => /\.(lrc|txt)$/i.test(f.name));
-  const list = all.filter((f) => !lyricFiles.includes(f) && (f.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff?|alac)$/i.test(f.name)));
-  if (!list.length && !lyricFiles.length) { toast('Aucun fichier audio reconnu'); return; }
+  const list = all.filter((f) => !lyricFiles.includes(f) && (f.type.startsWith('audio/') || isVideoFile(f) || /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff?|alac)$/i.test(f.name)));
+  if (!list.length && !lyricFiles.length) { toast('Aucun fichier audio ou vidéo reconnu'); return; }
+  const rejected = [];
   if (!list.length) { await importLyricFiles(lyricFiles); return; }
   toast(`Import de ${count(list.length)}…`);
   let added = 0, skipped = 0;
@@ -1003,11 +1037,18 @@ async function importFiles(files) {
     // Importation intelligente : un fichier déjà présent (même nom, même taille) n'est pas réimporté
     if (prefs.importSkipDup && known.has(`${file.name}|${file.size}`)) { skipped++; continue; }
     known.add(`${file.name}|${file.size}`);
+    // Vidéo : on vérifie que l'appareil sait la lire et on génère une miniature (fichier intact)
+    let probe = null;
+    if (isVideoFile(file)) {
+      probe = await probeVideo(file);
+      if (!probe.ok) { rejected.push(`${file.name} : ${probe.reason}`); continue; }
+    }
     const track = {
       id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
       name: file.name, blob: file, favorite: false, added: Date.now() + added,
-      duration: await readDuration(file),
+      duration: probe ? probe.duration : await readDuration(file),
     };
+    if (probe?.hasVideo) Object.assign(track, { kind: 'video', width: probe.width, height: probe.height, art: probe.thumb });
     await enrich(track, file);
     try {
       await putTrack(track);
@@ -1023,6 +1064,9 @@ async function importFiles(files) {
   mixIds = null;
   const withLyrics = lyricFiles.length ? await importLyricFiles(lyricFiles, true) : 0;
   refreshAll();
+  if (rejected.length) {
+    alert(`${count(rejected.length).replace('titre', 'fichier')} non lisible${rejected.length > 1 ? 's' : ''} sur cet appareil, non importé${rejected.length > 1 ? 's' : ''} :\n\n${rejected.slice(0, 10).join('\n')}\n\nFormats vidéo lus par l’iPhone : MP4 et MOV (H.264 / HEVC), M4V. Le fichier d’origine n’a pas été modifié.`);
+  }
   if (added || skipped) toast(`${count(added)} importé${added > 1 ? 's' : ''}${withLyrics ? ` · ${withLyrics} paroles` : ''}${skipped ? ` · ${skipped} déjà présent${skipped > 1 ? 's' : ''}` : ''}`);
   if (prefs.autoAnalyze && fresh.length) analyzer.enqueue(fresh);
 }
@@ -1146,12 +1190,14 @@ function renderPlayer() {
   fav.classList.toggle('on', !!t?.favorite);
   const ext = t?.name?.includes('.') ? t.name.split('.').pop().toUpperCase() : 'AUDIO';
   $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (audio.native ? (audio.wireless ? ' · AirPlay' : ' · Arrière-plan') : engine.active && sound.mode !== 'pure' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
+  if (t?.kind === 'video') $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', `${t.width ? ` · ${resLabel(t.width, t.height)}` : ''} · ${prefs.videoMode === 'audio' ? 'Audio only' : 'Vidéo'}`);
   if (t?.bpm) $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', ` · ${t.bpm} BPM`);
   np.tint(t ? artFor(t.id) : 'assets/cover-moon.jpg');
   if (vinylOn) vinyl.setArt(newArt);
   renderLyrics();
   renderModes();
   renderProgress();
+  updateVideoUI();
 }
 
 /* ---------- Paroles ---------- */
@@ -1227,7 +1273,7 @@ function syncLyrics(force) {
   }
 }
 
-$('lyricsBtn').addEventListener('click', () => { lyricsOn = !lyricsOn; renderLyrics(); lyricsLoop(); });
+$('lyricsBtn').addEventListener('click', () => { lyricsOn = !lyricsOn; renderLyrics(); lyricsLoop(); updateVideoUI(); });
 lyricsBox.addEventListener('click', async (e) => {
   if (e.target.closest('[data-ly-edit]')) { if (state.currentId) editTrack(state.currentId); return; }
   const ob = e.target.closest('[data-ly-off]');
@@ -1498,6 +1544,7 @@ const settingsView = new SettingsView($('screen-settings'), $('screen-sub'), {
   routeInfo: () => route.info(),
   log: (m) => bgLog(m),
   onPref: (key) => {
+    if (key === 'videoMode') updateVideoUI();
     if (key === 'lyrics' || key === 'karaoke') { lyricsFor = null; if (overlayStack.includes('player')) renderLyrics(); }
     if (['performance', 'fx', 'scene', 'density', 'immersive', 'glow', 'reset'].includes(key)) applyVisualPrefs();
     if (key === 'strip') setStripMode(prefs.strip);
@@ -1535,6 +1582,104 @@ const np = new NowPlaying({
 });
 
 /* ---------- 3D Vinyl ---------- */
+
+/* ---------- SIMBA DUAL PLAYBACK : VIDEO / AUDIO ONLY ---------- */
+
+const npVideo = $('npVideo');
+const videoEl = $('videoEl');
+const videoView = new VideoView({
+  host: npVideo, el: videoEl, audio, engine,
+  offsetMs: () => prefs.avOffset || 0,
+  onState: (s) => { if (s === 'error' && current()?.kind === 'video') toast('Image vidéo non lisible sur cet appareil : le son continue (AUDIO ONLY)'); },
+});
+videoEl.style.filter = `brightness(${(prefs.videoBright || 100) / 100})`;
+
+const isVideoTrack = (t = current()) => t?.kind === 'video';
+/** L'image est-elle à l'écran ? (vidéo, mode VIDEO, lecteur ouvert, paroles fermées) */
+const videoVisible = () => isVideoTrack() && prefs.videoMode !== 'audio' && overlayStack.includes('player') && !lyricsOn && !document.hidden;
+
+function updateVideoUI() {
+  const v = isVideoTrack();
+  const sw = $('modeSwitch');
+  sw.hidden = !v;
+  sw.dataset.mode = prefs.videoMode === 'audio' ? 'audio' : 'video';
+  sw.querySelectorAll('[data-vmode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.vmode === sw.dataset.mode)));
+  const show = v && prefs.videoMode !== 'audio';
+  $('player').classList.toggle('video-on', show);
+  npVideo.hidden = !show;
+  if (show && vinylOn) toggleVinyl(false);
+  if (videoVisible()) videoView.activate();
+  else { videoView.deactivate(); exitVideoFull(); }
+}
+
+/** Bascule instantanée : seul l'affichage change, le son continue à la même position. */
+function setVideoMode(mode) {
+  if ((prefs.videoMode === 'audio' ? 'audio' : 'video') === mode) return;
+  settingsView.setPref('videoMode', mode);
+  bgLog(`mode ${mode === 'audio' ? 'AUDIO ONLY' : 'VIDEO'} à ${fmtTime(audio.currentTime)}`);
+  updateVideoUI();
+  renderPlayer();
+}
+$('modeSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-vmode]'); if (b) setVideoMode(b.dataset.vmode); });
+
+function openIfVideo(id) {
+  if (byId(id)?.kind === 'video' && prefs.videoMode !== 'audio') openOverlay('player');
+}
+
+/* Plein écran SIMBA (l'image occupe l'écran, commandes au toucher) */
+let nvHideT = 0;
+function showVideoUi() {
+  npVideo.classList.add('ui');
+  clearTimeout(nvHideT);
+  nvHideT = setTimeout(() => { if (!audio.paused) npVideo.classList.remove('ui'); }, 3200);
+}
+// Le lecteur utilise une perspective 3D qui empêcherait le plein écran : pendant le plein écran,
+// le bloc vidéo est déplacé à la racine de la page (déplacer un élément ne coupe pas sa lecture).
+const npVideoHome = npVideo.parentNode, npVideoNext = npVideo.nextSibling;
+function enterVideoFull() {
+  document.body.append(npVideo);
+  $('player').classList.add('video-full');
+  npVideo.classList.add('full');
+  $('nvTitle').textContent = current()?.title || '';
+  renderVideoUi(); showVideoUi();
+  videoView.follow(true);
+}
+function exitVideoFull() {
+  if (!npVideo.classList.contains('full')) return;
+  npVideo.classList.remove('full', 'rot', 'ui');
+  $('player').classList.remove('video-full');
+  npVideoHome.insertBefore(npVideo, npVideoNext);
+  videoView.follow(true);
+}
+function renderVideoUi() {
+  if (!npVideo.classList.contains('full')) return;
+  $('nvPlay').innerHTML = audio.paused ? I.play : I.pause;
+  const d = audio.duration || 0;
+  if (!nvSeeking) $('nvSeek').value = d ? Math.round((audio.currentTime / d) * 1000) : 0;
+  $('nvTime').textContent = `${fmtTime(audio.currentTime)} / ${fmtTime(d)}`;
+}
+let nvSeeking = false;
+for (const ev of ['pointerdown', 'touchstart']) npVideo.addEventListener(ev, (e) => { if (npVideo.classList.contains('full')) e.stopPropagation(); }, { passive: true });
+npVideo.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-nv]');
+  if (!b) { if (npVideo.classList.contains('full')) { if (npVideo.classList.contains('ui')) npVideo.classList.remove('ui'); else showVideoUi(); } return; }
+  showVideoUi();
+  const a = b.dataset.nv;
+  if (a === 'full') enterVideoFull();
+  if (a === 'exit') exitVideoFull();
+  if (a === 'rotate') npVideo.classList.toggle('rot');
+  if (a === 'play') togglePlay();
+  if (a === 'next') next();
+  if (a === 'prev') previous();
+  if (a === 'audio') setVideoMode('audio');
+});
+$('nvSeek').addEventListener('input', (e) => { nvSeeking = true; showVideoUi(); const d = audio.duration || 0; $('nvTime').textContent = `${fmtTime((e.target.value / 1000) * d)} / ${fmtTime(d)}`; });
+$('nvSeek').addEventListener('change', (e) => { nvSeeking = false; if (audio.duration) audio.currentTime = (e.target.value / 1000) * audio.duration; });
+$('nvBright').value = prefs.videoBright || 100;
+$('nvBright').addEventListener('input', (e) => { videoEl.style.filter = `brightness(${e.target.value / 100})`; showVideoUi(); });
+$('nvBright').addEventListener('change', (e) => settingsView.setPref('videoBright', Number(e.target.value)));
+for (const ev of ['timeupdate', 'play', 'pause']) audio.addEventListener(ev, renderVideoUi);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isVideoTrack()) updateVideoUI(); });
 
 let vinylOn = false;
 const vinyl = new VinylView($('npVinyl'), {
@@ -1805,6 +1950,8 @@ function startPlayerFx() {
 }
 function stopPlayerFx() {
   npViz.stop();
+  videoView.deactivate();
+  exitVideoFull();
   vinyl.hide();
   if (lyricsUnsub) { lyricsUnsub(); lyricsUnsub = null; }
   scene.stop();

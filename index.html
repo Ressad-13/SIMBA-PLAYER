@@ -73,6 +73,7 @@
           <button class="cat" data-open="artists"><span class="cat-tile" data-i="nArtists"></span>Artistes</button>
           <button class="cat" data-open="albums"><span class="cat-tile" data-i="nAlbums"></span>Albums</button>
           <button class="cat" data-open="genres"><span class="cat-tile" data-i="nGenres"></span>Genres</button>
+          <button class="cat" data-open="videos"><span class="cat-tile" data-i="nVideos"></span>Vidéos</button>
         </div>
 
         <div class="sec-head"><h2>Mix Intelligent</h2><button data-open="mix">Voir tout <span data-i="chevron"></span></button></div>
@@ -105,6 +106,8 @@
         <button data-sort="az">A–Z</button>
         <button data-sort="artist">Artiste</button>
         <button data-sort="fav">Favoris</button>
+        <button data-sort="audio">Audio</button>
+        <button data-sort="video">Vidéos</button>
       </div>
       <p class="count-line" id="libCount"></p>
       <div id="libraryList" class="track-rows"></div>
@@ -148,6 +151,11 @@
       <button class="plain-btn" id="trackMenuBtn" data-i="more" aria-label="Options du titre"></button>
     </header>
 
+    <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Mode de lecture" hidden>
+      <i class="ms-thumb" aria-hidden="true"></i>
+      <button role="radio" data-vmode="video"><span data-i="film"></span>VIDEO</button>
+      <button role="radio" data-vmode="audio"><span data-i="note"></span>AUDIO ONLY</button>
+    </div>
     <div class="np-stage">
       <canvas class="np-scene" id="npScene" aria-hidden="true"></canvas>
       <canvas class="np-scene gl" id="npSceneGL" aria-hidden="true" hidden></canvas>
@@ -158,6 +166,20 @@
       <span class="swipe-hint prev" aria-hidden="true">‹ Précédent</span>
       <span class="swipe-hint next" aria-hidden="true">Suivant ›</span>
       <div class="np-vinyl" id="npVinyl" hidden></div>
+      <div class="np-video" id="npVideo" hidden>
+        <video id="videoEl" playsinline muted preload="auto" disablepictureinpicture></video>
+        <div class="nv-ui">
+          <div class="nv-top"><button class="nv-btn" data-nv="exit" data-i="minimize" aria-label="Quitter le plein écran"></button><span class="nv-title" id="nvTitle"></span><button class="nv-btn" data-nv="rotate" aria-label="Pivoter l’image">⟳</button></div>
+          <div class="nv-mid"><button class="nv-btn big" data-nv="prev" data-i="prev" aria-label="Précédent"></button><button class="nv-btn huge" data-nv="play" id="nvPlay" aria-label="Lecture"></button><button class="nv-btn big" data-nv="next" data-i="next" aria-label="Suivant"></button></div>
+          <div class="nv-bottom">
+            <input type="range" class="nv-seek" id="nvSeek" min="0" max="1000" value="0" aria-label="Position">
+            <div class="nv-row"><span id="nvTime">0:00 / 0:00</span>
+              <label class="nv-bright" aria-label="Luminosité de l’image">☀<input type="range" id="nvBright" min="40" max="160" value="100"></label>
+              <button class="nv-btn" data-nv="audio">AUDIO ONLY</button></div>
+          </div>
+        </div>
+        <button class="nv-full" data-nv="full" data-i="expand" aria-label="Plein écran"></button>
+      </div>
       <span class="gest-fx" id="gestFx" aria-hidden="true"></span>
     </div>
     <div class="np-lyrics" id="npLyrics" hidden></div>
@@ -204,7 +226,7 @@
   <div id="sheetBackdrop" class="sheet-backdrop"></div>
   <div id="sheet" class="sheet" role="dialog" aria-hidden="true"></div>
 
-  <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff,.lrc,.txt" multiple hidden>
+  <input id="fileInput" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff,.mp4,.mov,.m4v,.webm,.lrc,.txt" multiple hidden>
   <audio id="audio" preload="metadata" playsinline></audio>
   <audio id="audioBg" preload="auto" playsinline></audio>
   <script>
