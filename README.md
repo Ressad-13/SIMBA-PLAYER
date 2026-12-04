@@ -1,1 +1,53 @@
-# SIMBA-PLAYER
+# SIMBA PLAYER
+
+**YOUR MUSIC. YOUR RULES.** Lecteur de musique local pour iPhone, en application web installable (PWA).
+Ta musique reste sur ton appareil : pas de compte, pas de serveur, pas de suivi.
+
+## Fonctionnalités
+
+- **Bibliothèque** : import depuis l'app Fichiers, lecture des titres, artistes, albums, genres et pochettes intégrés (MP3, M4A/AAC, FLAC), recherche, playlists, favoris, SIMBA MIX.
+- **Lecture en cours** : pochette avec anneau néon, visualiseur réactif, gestes (glisser pour changer de titre ou fermer), minuteur de sommeil, vitesse, AirPlay, commandes sur l'écran verrouillé.
+- **SIMBA Sound Intelligence** : détection du genre (tags du fichier ou analyse audio) et réglage automatique du son, Bass Boost, Vocal Clarity, Dynamic Control.
+- **Égaliseur avancé** : 9 bandes, Basses / Aigus / Balance, profils (dont les tiens), Crossfade, ReplayGain, Normalisation.
+- **Statistiques** : temps d'écoute sur 7 jours / 30 jours / 12 mois, top artistes, top titres.
+- **Paramètres** : 5 thèmes, animations, effets 3D, mode performance, gestion du stockage.
+- **Hors ligne** : une fois chargée, l'app fonctionne sans connexion.
+
+## Installer sur iPhone
+
+1. Ouvre l'adresse du site dans **Safari**.
+2. Touche **Partager** › **Sur l'écran d'accueil**.
+3. Lance SIMBA depuis son icône, puis **＋** pour importer ta musique depuis Fichiers.
+
+> Astuce : dans *Paramètres › Gestion des fichiers*, touche **Protéger le stockage** pour éviter qu'iOS ne vide la bibliothèque.
+
+## Publier le site
+
+C'est un site statique : aucune compilation n'est nécessaire, la racine du dépôt est servie telle quelle.
+Il doit être servi en **HTTPS** (obligatoire pour l'installation et le mode hors ligne).
+
+- **Netlify** (gratuit, fonctionne avec un dépôt privé) : *Add new site › Import an existing project › GitHub*, choisir ce dépôt, branche `main`, laisser *Build command* vide et *Publish directory* à `/`.
+- **GitHub Pages** (gratuit si le dépôt est public) : *Settings › Pages › Deploy from a branch › `main` / (root)*.
+
+## Tester en local
+
+```bash
+python3 -m http.server 8000
+# puis ouvrir http://localhost:8000
+```
+
+## Structure
+
+| Dossier / fichier | Rôle |
+|---|---|
+| `index.html` | Structure de tous les écrans |
+| `css/style.css` | Interface néon et thèmes |
+| `js/app.js` | Navigation, bibliothèque, lecture |
+| `js/audio.js` | Moteur audio (égaliseur, effets, analyseur) |
+| `js/sound.js` | Sound Intelligence et égaliseur avancé |
+| `js/nowplaying.js` | Gestes, minuteur, vitesse, AirPlay |
+| `js/stats.js` · `js/settings.js` | Statistiques et paramètres |
+| `js/tags.js` | Lecture des métadonnées et pochettes |
+| `js/db.js` | Stockage local (IndexedDB) |
+| `sw.js` · `manifest.webmanifest` | Mode hors ligne et installation |
+| `assets/` · `icons/` | Illustrations, écrans de lancement, icônes |

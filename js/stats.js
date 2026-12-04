@@ -1,0 +1,219 @@
+// Statistiques d'écoute : enregistrement local (localStorage) + rendu de l'écran.
+// Format : { days: { 'AAAA-MM-JJ': { [trackId]: { s: secondes, p: écoutes, t: titre, a: artiste } } } }
+
+const KEY = 'simba:stats';
+const PLAY_THRESHOLD = 30; // secondes d'écoute pour compter une « écoute »
+
+let data = load();
+let dirty = false;
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.days) return d;
+  } catch { /* ignore */ }
+  return { days: {} };
+}
+
+export function flush() {
+  if (!dirty) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); dirty = false; } catch { /* stockage plein */ }
+}
+
+/** Identifiants des titres les plus écoutés sur `days` jours (pour le mix et la playlist « Plus écoutés »). */
+export function topTrackIds(days = 60, limit = 50) {
+  data = load();
+  const since = new Date(); since.setDate(since.getDate() - days);
+  const sinceKey = dayKey(since);
+  const m = new Map();
+  for (const [k, day] of Object.entries(data.days)) {
+    if (k < sinceKey) continue;
+    for (const [id, e] of Object.entries(day)) m.set(id, (m.get(id) || 0) + e.s);
+  }
+  return [...m.entries()].filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id, s]) => ({ id, s }));
+}
+
+export function clearStats() {
+  data = { days: {} };
+  dirty = true;
+  flush();
+}
+
+const dayKey = (d = new Date()) => d.toLocaleDateString('sv'); // AAAA-MM-JJ, heure locale
+
+function entry(track, key = dayKey()) {
+  const day = (data.days[key] ||= {});
+  const e = (day[track.id] ||= { s: 0, p: 0 });
+  e.t = track.title;
+  e.a = track.artist;
+  return e;
+}
+
+/* ---------- Suivi de la lecture ---------- */
+
+export class Tracker {
+  constructor() {
+    this.last = null;
+    this.listened = 0;   // secondes écoutées pour le chargement en cours
+    this.counted = false;
+    setInterval(flush, 10000);
+    addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  }
+
+  newLoad() {
+    this.last = null;
+    this.listened = 0;
+    this.counted = false;
+  }
+
+  /** Appelé à chaque timeupdate. */
+  tick(track, playing) {
+    const now = performance.now();
+    if (!track || !playing) { this.last = null; return; }
+    if (this.last != null) {
+      const delta = Math.min((now - this.last) / 1000, 2); // ignore les sauts (veille, onglet en pause)
+      entry(track).s += delta;
+      this.listened += delta;
+      dirty = true;
+      if (!this.counted && this.listened >= PLAY_THRESHOLD) this.countPlay(track);
+    }
+    this.last = now;
+  }
+
+  /** Titre terminé : compte l'écoute même s'il dure moins de 30 s. */
+  ended(track) {
+    if (track && !this.counted && this.listened >= 5) this.countPlay(track);
+    this.last = null;
+  }
+
+  pause() { this.last = null; flush(); }
+
+  countPlay(track) {
+    entry(track).p += 1;
+    this.counted = true;
+    dirty = true;
+  }
+}
+
+/* ---------- Agrégation ---------- */
+
+function range(period, offset = 0) {
+  const keys = new Set();
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const n = period === '7j' ? 7 : period === '30j' ? 30 : 365;
+  for (let i = n * offset; i < n * (offset + 1); i++) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    keys.add(dayKey(d));
+  }
+  return { keys, n };
+}
+
+function aggregate(period, offset = 0) {
+  const { keys, n } = range(period, offset);
+  const tracks = new Map();
+  let total = 0, activeDays = 0;
+  for (const [key, day] of Object.entries(data.days)) {
+    if (!keys.has(key)) continue;
+    let daySec = 0;
+    for (const [id, e] of Object.entries(day)) {
+      daySec += e.s; total += e.s;
+      const agg = tracks.get(id) || { id, t: e.t, a: e.a, s: 0, p: 0 };
+      agg.s += e.s; agg.p += e.p; agg.t = e.t; agg.a = e.a;
+      tracks.set(id, agg);
+    }
+    if (daySec >= 60) activeDays++;
+  }
+  const artists = new Map();
+  for (const t of tracks.values()) {
+    const a = artists.get(t.a) || { a: t.a, s: 0, top: t };
+    a.s += t.s;
+    if (t.s > a.top.s) a.top = t;
+    artists.set(t.a, a);
+  }
+  return {
+    total, activeDays, n,
+    topTracks: [...tracks.values()].filter((t) => t.s >= 1).sort((x, y) => y.s - x.s).slice(0, 3),
+    topArtists: [...artists.values()].filter((a) => a.s >= 1).sort((x, y) => y.s - x.s).slice(0, 3),
+  };
+}
+
+/* ---------- Écran ---------- */
+
+import { esc, fmtDur } from './util.js';
+import { I } from './icons.js';
+
+export class StatsView {
+  /** @param {HTMLElement} root  @param {{ artFor: (id: string) => string, back: () => void, search: () => void, play: (id: string) => void }} api */
+  constructor(root, api) {
+    this.root = root;
+    this.api = api;
+    this.period = '7j';
+    root.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-period]');
+      if (p) { this.period = p.dataset.period; this.render(); return; }
+      if (e.target.closest('[data-back]')) api.back();
+      if (e.target.closest('[data-search]')) api.search();
+      const t = e.target.closest('[data-play]');
+      if (t) api.play(t.dataset.play);
+    });
+  }
+
+  render() {
+    flush();
+    data = load();
+    const cur = aggregate(this.period);
+    const prev = aggregate(this.period, 1);
+    const change = prev.total >= 60 ? Math.round(((cur.total - prev.total) / prev.total) * 100) : null;
+    const ratio = cur.n ? cur.activeDays / cur.n : 0;
+    const R = 38, C = 2 * Math.PI * R;
+
+    const row = (i, img, name, time, round, playId) => `
+      <li class="st-row"${playId ? ` data-play="${esc(playId)}" role="button"` : ''}>
+        <span class="st-rank">${i + 1}</span>
+        <img class="st-img${round ? ' round' : ''}" src="${img}" alt="">
+        <span class="st-name">${esc(name)}</span>
+        <span class="st-time">${time}</span>
+      </li>`;
+
+    this.root.innerHTML = `
+      <header class="bar-head">
+        <button class="circle-btn" data-back aria-label="Retour">${I.back}</button>
+        <h1>Mes Statistiques</h1>
+        <button class="circle-btn" data-search aria-label="Rechercher">${I.search}</button>
+      </header>
+
+      <div class="seg3" role="tablist">
+        ${['7j', '30j', '12m'].map((p) => `<button role="tab" aria-selected="${p === this.period}" class="${p === this.period ? 'on' : ''}" data-period="${p}">${p}</button>`).join('')}
+      </div>
+
+      <section class="card st-hero">
+        <div>
+          <p class="st-label">Temps d'écoute</p>
+          <p class="st-big">${fmtDur(cur.total)}</p>
+          ${change == null ? '<p class="st-trend flat">Commence à écouter pour suivre ton évolution</p>'
+            : `<p class="st-trend ${change >= 0 ? 'up' : 'down'}">${change >= 0 ? '↑' : '↓'} ${change >= 0 ? '+' : ''}${change}%</p>`}
+        </div>
+        <svg class="st-ring" viewBox="0 0 100 100" role="img" aria-label="${cur.activeDays} jour(s) d'écoute sur ${cur.n}">
+          <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style="stop-color:var(--cyan)"/><stop offset="1" style="stop-color:var(--violet)"/>
+          </linearGradient></defs>
+          <circle cx="50" cy="50" r="${R}" class="ring-bg"/>
+          <circle cx="50" cy="50" r="${R}" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(ratio, cur.total ? 0.04 : 0))}"/>
+        </svg>
+      </section>
+
+      <h2 class="st-title">Top Artistes</h2>
+      <ol class="card st-list">
+        ${cur.topArtists.length ? cur.topArtists.map((a, i) => row(i, this.api.artFor(a.top.id, a.a), a.a, fmtDur(a.s), true)).join('')
+          : '<li class="st-empty">Aucune écoute sur cette période</li>'}
+      </ol>
+
+      <h2 class="st-title">Top Titres</h2>
+      <ol class="card st-list">
+        ${cur.topTracks.length ? cur.topTracks.map((t, i) => row(i, this.api.artFor(t.id, t.a), t.t, fmtDur(t.s), false, t.id)).join('')
+          : '<li class="st-empty">Aucune écoute sur cette période</li>'}
+      </ol>
+    `;
+  }
+}
