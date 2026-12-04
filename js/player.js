@@ -24,6 +24,24 @@ export function readBgLog() {
   try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch { return []; }
 }
 
+/**
+ * Positionne un lecteur à `t` une fois son fichier chargé, et attend la fin du déplacement
+ * (sinon iOS ignore la demande, ou considère le titre terminé et repart de 0:00).
+ */
+function seekWhenReady(el, t, timeout = 1500) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    setTimeout(finish, timeout);
+    const go = () => {
+      if (Math.abs(el.currentTime - t) < 0.05) { finish(); return; }
+      el.addEventListener('seeked', finish, { once: true });
+      try { el.currentTime = t; } catch { finish(); }
+    };
+    if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
+  });
+}
+
 export class DualAudio extends EventTarget {
   constructor(fx, nat) {
     super();
@@ -107,9 +125,10 @@ export class DualAudio extends EventTarget {
     const src = this.el.getAttribute('src');
     if ((this.useMirror() || this.el === this.nat) && src) {
       if (o.getAttribute('src') !== src) o.src = src;
-      if (o === this.nat) o.muted = true;
-      try { o.currentTime = this.el.currentTime; } catch { /* ignore */ }
+      o.muted = true;
+      // Démarrage immédiat (dans le geste, pour qu'iOS l'autorise), puis calage une fois chargé
       o.play()?.catch?.((e) => bgLog(`miroir refusé : ${e.name}`));
+      seekWhenReady(o, this.el.currentTime);
     }
     return main;
   }
@@ -118,9 +137,17 @@ export class DualAudio extends EventTarget {
 
   keepInSync() {
     const a = this.el, b = this.other;
-    if (b.paused || a.paused || !b.getAttribute('src')) return;
+    if (a.paused || this.resyncing || !b.getAttribute('src')) return;
     if (b.getAttribute('src') !== a.getAttribute('src')) return;
-    if (Math.abs(a.currentTime - b.currentTime) > DRIFT) { try { b.currentTime = a.currentTime; } catch { /* ignore */ } }
+    if (b !== this.nat && !this.useMirror()) return;
+    const off = Math.abs(a.currentTime - b.currentTime) > DRIFT;
+    if (!off && !b.paused && !b.ended) return;
+    // Lecteur silencieux décalé, arrêté ou « terminé » à tort : on le recale et on le relance
+    this.resyncing = true;
+    seekWhenReady(b, a.currentTime).then(() => {
+      if (!a.paused && b.paused) b.play()?.catch?.(() => {});
+      this.resyncing = false;
+    });
   }
 
   /* ---------- Relais ---------- */
@@ -138,7 +165,7 @@ export class DualAudio extends EventTarget {
     this.el = target;
 
     if (src && target.getAttribute('src') !== src) target.src = src;
-    if (src && Math.abs(target.currentTime - t) > DRIFT) { try { target.currentTime = t; } catch { /* ignore */ } }
+    if (src && (target.ended || Math.abs(target.currentTime - t) > DRIFT)) await seekWhenReady(target, from.currentTime, 1000);
     target.playbackRate = from.playbackRate;
 
     // Rendre le son au nouveau lecteur, couper l'ancien
