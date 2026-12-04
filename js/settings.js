@@ -209,7 +209,7 @@ export class SettingsView {
         <section class="card pad">
           ${sw('autoNext', 'Enchaîner les titres', 'Lance le titre suivant à la fin d’un morceau')}
           ${sw('resume', 'Reprendre la lecture', 'Retrouve le titre et la position au prochain lancement')}
-          ${sw('processing', 'Traitement audio SIMBA', 'Égaliseur, effets et visualiseur réactif. Désactive-le si la lecture s’arrête écran verrouillé (prend effet au redémarrage).')}
+          ${sw('processing', 'Traitement audio SIMBA', 'Égaliseur, effets et visualiseur réactif. Écran verrouillé, SIMBA passe automatiquement sur le lecteur d’iOS pour que la musique continue (sans effets). Prend effet au redémarrage.')}
         </section>
         <section class="card link-card">
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>SIMBA Sound Intelligence</span><span class="chev">${I.chevron}</span></button>

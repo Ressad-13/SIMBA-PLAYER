@@ -6,6 +6,7 @@ import { Tracker, StatsView, topTrackIds } from './stats.js';
 import { prefs, applyPrefs, SettingsView } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
+import { DualAudio, claimPlaybackSession } from './player.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -13,7 +14,10 @@ applyPrefs();
 if (navigator.standalone) document.body.classList.add('is-standalone'); // ancien Safari iOS
 
 const $ = (id) => document.getElementById(id);
-const audio = $('audio');
+const fxAudio = $('audio');
+// Deux lecteurs : SIMBA Sound au premier plan, lecteur natif iOS en arrière-plan (voir player.js)
+const audio = new DualAudio(fxAudio, $('audioBg'));
+claimPlaybackSession();
 
 /* ======================= État ======================= */
 
@@ -45,7 +49,18 @@ function saveState() {
   } catch { /* ignore */ }
 }
 
-const engine = new Engine(audio);
+const engine = new Engine(fxAudio);
+// Le lecteur natif prend le relais dès que l'app n'est plus visible (écran verrouillé, autre app)
+audio.wantsNative = () => document.hidden && engine.active;
+function onVisibility() {
+  if (!document.hidden) engine.resume();
+  audio.sync().then(() => {
+    if (!audio.native && engine.active) { state.fadingOut = false; engine.fadeTo(1, 0.08); }
+  });
+}
+document.addEventListener('visibilitychange', onVisibility);
+addEventListener('pagehide', onVisibility);
+addEventListener('pageshow', onVisibility);
 engine.enabled = prefs.processing;
 const tracker = new Tracker();
 const detector = new GenreDetector(engine);
@@ -768,7 +783,7 @@ function renderPlayer() {
   fav.innerHTML = t?.favorite ? I.heartFill : I.heart;
   fav.classList.toggle('on', !!t?.favorite);
   const ext = t?.name?.includes('.') ? t.name.split('.').pop().toUpperCase() : 'AUDIO';
-  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (engine.active && sound.mode !== 'pure' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
+  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (audio.native ? (audio.wireless ? ' · AirPlay' : ' · Arrière-plan') : engine.active && sound.mode !== 'pure' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
   np.tint(t ? artFor(t.id) : 'assets/cover-moon.jpg');
   renderModes();
   renderProgress();
@@ -894,7 +909,7 @@ audio.addEventListener('timeupdate', () => {
   if (prefs.resume && Date.now() - lastPosSave > 5000) { lastPosSave = Date.now(); saveState(); }
   // Crossfade : fondu de sortie sur les 3 dernières secondes
   const left = (audio.duration || 0) - audio.currentTime;
-  if (engine.active && sound.crossfade && !state.fadingOut && audio.duration > 12 && left < 3 && left > 0
+  if (engine.active && !audio.native && sound.crossfade && !state.fadingOut && audio.duration > 12 && left < 3 && left > 0
       && state.repeat !== 'one' && (prefs.autoNext || state.repeat === 'all')) {
     state.fadingOut = true;
     engine.fadeTo(0, left);
@@ -907,6 +922,7 @@ audio.addEventListener('loadedmetadata', () => {
   if (t && !t.duration && Number.isFinite(audio.duration)) { t.duration = audio.duration; putTrack(t); }
 });
 audio.addEventListener('play', renderPlayState);
+audio.addEventListener('handoff', () => { if (overlayStack.includes('player')) renderPlayer(); });
 audio.addEventListener('pause', () => { renderPlayState(); tracker.pause(); saveState(); });
 audio.addEventListener('ended', () => {
   tracker.ended(current());
