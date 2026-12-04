@@ -51,10 +51,12 @@ function saveState() {
 
 const engine = new Engine(fxAudio);
 // Le lecteur natif prend le relais dès que l'app n'est plus visible (écran verrouillé, autre app)
-audio.wantsNative = () => document.hidden && engine.active;
+// Arrière-plan, ou traitement désactivé dans les réglages : lecteur natif (s'applique tout de suite)
+audio.wantsNative = () => (document.hidden || !prefs.processing) && engine.active;
 audio.useMirror = () => engine.active;
+engine.onState = (st) => bgLog(`moteur audio : ${st}${document.hidden ? ' (masquée)' : ''}`);
 function onVisibility() {
-  if (engine.active && !audio.paused) bgLog(document.hidden ? 'app masquée (verrouillage / autre app)' : 'retour dans l’app');
+  if (state.currentId) bgLog(`${document.hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
   if (!document.hidden) engine.resume();
   audio.sync().then(() => {
     if (!audio.native && engine.active) { state.fadingOut = false; engine.fadeTo(1, 0.08); }
@@ -978,9 +980,9 @@ const settingsView = new SettingsView($('screen-settings'), $('screen-sub'), {
     npViz.lowPower = prefs.performance;
     if (views.intelligence.viz) views.intelligence.viz.lowPower = prefs.performance;
     if (key === 'processing') {
-      if (prefs.processing) engine.enabled = true;
-      else if (engine.active) toast('Pris en compte au prochain lancement');
-      else engine.enabled = false;
+      engine.enabled = prefs.processing || engine.active;
+      audio.sync();
+      toast(prefs.processing ? 'Traitement audio SIMBA activé' : 'Lecteur natif d’iOS : sans égaliseur ni effets');
     }
   },
 });

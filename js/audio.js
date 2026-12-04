@@ -93,6 +93,7 @@ export class Engine {
       chain.reduce((a, b) => (a.connect(b), b));
       this.analyser.connect(ctx.destination);
       this.ctx = ctx;
+      ctx.onstatechange = () => this.onState?.(ctx.state);
       this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
       this.apply();
       return true;

@@ -225,7 +225,7 @@ export class SettingsView {
           <div class="kv"><span>Session audio iOS 17+</span><b>${navigator.audioSession ? `Oui (${esc(navigator.audioSession.type)})` : 'Non disponible'}</b></div>
           <div class="kv"><span>App installée</span><b>${matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'Oui' : 'Non (Safari)'}</b></div>
           <div class="kv"><span>Appareil</span><b class="ua">${esc((navigator.userAgent.match(/OS [\d_]+/) || ['inconnu'])[0].replace(/_/g, '.'))}</b></div>
-          <pre class="bg-log">${esc(readBgLog().slice(-12).join('\n') || 'Aucun évènement pour l’instant.\nLance un titre puis verrouille l’écran.')}</pre>
+          <pre class="bg-log">${esc(readBgLog().slice(-20).join('\n') || 'Aucun évènement pour l’instant.\nLance un titre puis verrouille l’écran.')}</pre>
         </section>
         <button class="outline-btn wide" data-act="clear-log">Effacer le diagnostic</button>`,
       files: `
