@@ -77,7 +77,8 @@ export class NowPlaying {
     // Swipe horizontal sur la pochette : elle suit le doigt (Pointer Events, compatibles Safari iOS)
     stage.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || !e.isPrimary || !this.api.hasTrack()) return;
-      if (e.target.closest('button, .seek, .np-lyrics, a, input')) return;
+      if (this.api.swipeEnabled && !this.api.swipeEnabled()) return;
+      if (e.target.closest('button, .seek, .np-lyrics, .np-vinyl, a, input')) return;
       drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mode: null, dx: 0, vx: 0, lx: e.clientX, lt: performance.now() };
     });
     const move = (e) => {
@@ -186,6 +187,8 @@ export class NowPlaying {
       { id: 'speed', label: 'Vitesse de lecture', sub: `${String(audio.playbackRate).replace('.', ',')}×`, icon: 'gauge' },
     ];
     if (this.airplay) items.push({ id: 'airplay', label: 'AirPlay', sub: 'Diffuser sur une enceinte ou une TV', icon: 'airplay' });
+    const extra = this.api.extraItems?.() || [];
+    items.push(...extra);
     if (this.api.hasTrack()) items.push({ id: 'track', label: 'Options du titre', sub: 'Playlist, favori, file d’attente…', icon: 'dots' });
     this.api.sheet({
       title: 'Lecture',
@@ -195,6 +198,7 @@ export class NowPlaying {
         if (id === 'speed') this.speedMenu();
         if (id === 'airplay') { try { audio.webkitShowPlaybackTargetPicker(); } catch { this.api.toast('AirPlay indisponible'); } }
         if (id === 'track') this.api.trackMenu();
+        if (extra.some((x) => x.id === id)) this.api.onExtra(id);
       },
     });
   }
@@ -214,19 +218,23 @@ export class NowPlaying {
   }
 
   sleepMenu() {
-    const opts = [['off', 'Désactivé'], ['15', '15 minutes'], ['30', '30 minutes'], ['45', '45 minutes'], ['60', '1 heure'], ['end', 'Fin du titre en cours']];
+    const opts = [['off', 'Désactivé'], ['15', '15 minutes'], ['30', '30 minutes'], ['45', '45 minutes'], ['60', '1 heure'], ['90', '1 h 30'], ['end', 'Fin du titre en cours']];
     const cur = this.sleepAt == null ? 'off' : this.sleepAt === 'end' ? 'end' : null;
     this.api.sheet({
       title: `Minuteur de sommeil${this.sleepLabel() ? ` · ${this.sleepLabel()}` : ''}`,
       items: opts.map(([id, label]) => ({ id, label, active: id === cur })),
-      onPick: (id) => {
-        if (id === 'off') this.sleepAt = null;
-        else if (id === 'end') this.sleepAt = 'end';
-        else this.sleepAt = Date.now() + Number(id) * 60000;
-        this.api.onBadge();
-        this.api.toast(id === 'off' ? 'Minuteur désactivé' : id === 'end' ? 'Arrêt à la fin du titre' : `Arrêt dans ${opts.find((o) => o[0] === id)[1]}`);
-      },
+      onPick: (id) => this.setSleep(id),
     });
+  }
+
+  /** 'off' | 'end' | nombre de minutes */
+  setSleep(id) {
+    if (id === 'off') this.sleepAt = null;
+    else if (id === 'end') this.sleepAt = 'end';
+    else this.sleepAt = Date.now() + Number(id) * 60000;
+    this.api.onBadge();
+    const m = Number(id);
+    this.api.toast(id === 'off' ? 'Minuteur désactivé' : id === 'end' ? 'Arrêt à la fin du titre' : `Arrêt dans ${m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}` : `${m} minutes`}`);
   }
 
   sleepLabel() {
