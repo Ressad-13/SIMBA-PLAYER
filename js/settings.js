@@ -8,7 +8,7 @@ import { I } from './icons.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '18 · Immersive + LAB'; // à faire évoluer avec le cache du service worker
+export const BUILD = '19 · Immersive + LAB'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {

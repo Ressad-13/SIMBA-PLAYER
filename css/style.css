@@ -1115,9 +1115,9 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
    SIMBA LAB
    ===================================================================== */
 
-.lab-card {
+.sl-entry {
   display: flex; align-items: center; gap: 14px; width: 100%;
-  margin: 14px 0 6px; padding: 14px 16px; text-align: left;
+  margin: -12px 0 26px; padding: 14px 16px; text-align: left;
   border-radius: 20px;
   border: 1px solid color-mix(in srgb, var(--cyan) 45%, var(--violet));
   background:
@@ -1125,12 +1125,17 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
     linear-gradient(120deg, color-mix(in srgb, var(--violet) 28%, #0b0d28), #0d1030);
   box-shadow: 0 0 22px color-mix(in srgb, var(--violet) 25%, transparent);
 }
-.lab-ic { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: #070917; border: 1px solid var(--line-strong); }
-.lab-ic img { width: 32px; height: 32px; filter: drop-shadow(0 0 6px var(--glow-c)); }
-.lab-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.lab-text strong { font-size: 16px; letter-spacing: 1.5px; }
-.lab-text small { font-size: 12px; color: #c4c7e4; }
-.lab-go { width: 18px; height: 18px; color: #c3c6e4; }
+.sl-entry > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sl-entry strong { font-size: 16px; letter-spacing: 1.5px; }
+.sl-entry small { font-size: 12.5px; color: #c4c7e4; }
+.sl-entry-icon {
+  width: 46px; height: 46px; flex: none; display: grid; place-items: center;
+  border-radius: 14px; font-size: 22px; color: #fff;
+  background: var(--grad); box-shadow: 0 0 16px var(--glow-c);
+}
+.sl-entry-arrow { font-size: 20px; color: var(--cyan); }
+.sl-entry:active { transform: scale(.98); }
+.sl-overlay { padding-bottom: calc(var(--safe-b) + 30px); }
 
 .sl-hero {
   position: relative; overflow: hidden;
