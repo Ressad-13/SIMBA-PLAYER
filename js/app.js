@@ -57,9 +57,36 @@ function saveState() {
 const engine = new Engine(fxAudio);
 // Le lecteur natif prend le relais dès que l'app n'est plus visible (écran verrouillé, autre app)
 // Arrière-plan, ou traitement désactivé dans les réglages : lecteur natif (s'applique tout de suite)
-audio.wantsNative = () => (document.hidden || !prefs.processing) && engine.active;
+// Lecteur natif aussi quand iOS a suspendu le moteur audio SIMBA (changement d'écouteurs, interruption)
+let engineDown = false;
+audio.wantsNative = () => (document.hidden || !prefs.processing || engineDown) && engine.active;
 audio.useMirror = () => engine.active;
-engine.onState = (st) => bgLog(`moteur audio : ${st}${document.hidden ? ' (masquée)' : ''}`);
+engine.onState = (st) => {
+  bgLog(`moteur audio : ${st}${document.hidden ? ' (masquée)' : ''}`);
+  if (st === 'running') {
+    // Le moteur est reparti : retour sur SIMBA Sound
+    if (engineDown) { engineDown = false; bgLog('moteur rétabli → retour SIMBA Sound'); audio.sync(); }
+    return;
+  }
+  // 'suspended' ou 'interrupted' (iOS) pendant la lecture : on tente de relancer, sinon la musique
+  // passe tout de suite sur le lecteur natif pour ne jamais se retrouver sans son.
+  if (audio.paused || document.hidden) return;
+  engine.ctx.resume().catch(() => {});
+  setTimeout(() => {
+    if (engine.ctx.state !== 'running' && !audio.paused) {
+      engineDown = true;
+      bgLog('⚠ moteur SIMBA suspendu par iOS → lecteur natif');
+      audio.sync();
+    }
+  }, 500);
+};
+// Branchement / débranchement d'écouteurs (Bluetooth, filaires) : relance du moteur et resynchronisation
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  bgLog('🎧 changement d’appareil audio');
+  if (!engine.active) return;
+  engine.resume();
+  setTimeout(() => { if (engine.ctx.state === 'running' && engineDown) { engineDown = false; } audio.sync(); }, 400);
+});
 function onVisibility() {
   if (state.currentId) bgLog(`${document.hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
   if (!document.hidden) engine.resume();

@@ -81,6 +81,12 @@ export class DualAudio extends EventTarget {
         if (el.ended) return;
         const ours = Date.now() - this.lastPauseCall < 800;
         bgLog(`${ours ? '⏸ pause (toi)' : '⚠ PAUSE IMPOSÉE'} ${name} ${role()} à ${at()}${document.hidden ? ' · masquée' : ''}`);
+        // Pause imposée par iOS sur le lecteur audible (écouteur retiré, Bluetooth déconnecté, appel…) :
+        // on met aussi l'autre lecteur en pause, sinon il continuerait seul (en silence ou sur le haut-parleur).
+        if (!ours && el === this.el && !this.other.paused) {
+          this.lastPauseCall = Date.now();
+          this.other.pause();
+        }
       });
       el.addEventListener('playing', () => bgLog(`▶ lecture ${name} ${role()} à ${at()}${document.hidden ? ' · masquée' : ''}`));
       el.addEventListener('ended', () => bgLog(`fin du titre ${name} ${role()}${document.hidden ? ' · masquée' : ''}`));
