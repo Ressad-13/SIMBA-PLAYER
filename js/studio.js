@@ -36,7 +36,7 @@ export class SoundStudio {
     if (!mastering.ready) return ['warn', mastering.reason];
     if (this.S.profile === 'original') return ['off', 'ORIGINAL : signal non traité'];
     if (!audio.paused && Date.now() - this.lastMeterAt > 1500) return ['warn', 'Aucun signal reçu par le processeur'];
-    if (mastering.abOn) return ['ab', 'A/B : écoute de l’original, au même loudness'];
+    if (mastering.abOn) return ['ab', mastering.meter?.matchCapped ? `A/B : original remonté au maximum sans saturer (${mastering.meter.matchCapped} LU sous le traitement)` : 'A/B : écoute de l’original, au même loudness'];
     return ['ok', 'Signal traité en temps réel par SIMBA MASTERING ENGINE'];
   }
 
@@ -101,6 +101,7 @@ export class SoundStudio {
 
       <h3 class="sub-title">SIMBA AI Sound Intelligence</h3>
       <section class="card pad">
+        <button class="glow-btn wide" data-mact="genre">SIMBA GENRE IQ : style détecté et profils d’égalisation</button>
         <label class="sw-row"><span class="sw-text">Corrections automatiques<small>Adapte l’EQ, la dynamique, la largeur et le gain à la mesure du morceau. Désactivé : réglages fixes du profil.</small></span><input type="checkbox" class="switch" data-mauto ${S.auto ? 'checked' : ''}></label>
         <div class="sw-row"><span class="sw-text">Genre<small>${S.genre === 'auto' ? `Auto : ${GENRES[st.genre]?.name || 'Neutre'} (tag du fichier)` : 'Choisi manuellement'}</small></span>
           <select class="sel" data-mgenre><option value="auto"${S.genre === 'auto' ? ' selected' : ''}>Auto (tag)</option>${Object.entries(GENRES).map(([k, g]) => `<option value="${k}"${S.genre === k ? ' selected' : ''}>${g.name}</option>`).join('')}</select></div>
@@ -247,6 +248,7 @@ export class SoundStudio {
     }
     switch (d.mact) {
       case 'analyze': a.analyzeCurrent(); a.toast('Analyse en cours…'); break;
+      case 'genre': a.openGenre(); break;
       case 'analyze-all': a.analyzeAll(); a.toast('Analyse de la bibliothèque lancée'); break;
       case 'dev-save': {
         const name = prompt('Nom de l’appareil (ex. AirPods Pro de Sam)')?.trim(); if (!name) break;
@@ -271,7 +273,7 @@ export class SoundStudio {
         this.export = true;
         const setMsg = (m) => { this.exportMsg = m; const el = this.root.querySelector('[data-mexport]'); if (el) el.textContent = m; };
         try {
-          const res = await renderMastered(t, { rate: Number(this.root.querySelector('[data-mrate]').value), bits: Number(this.root.querySelector('[data-mfmt]').value), onStep: setMsg });
+          const res = await renderMastered(t, { gp: a.mastering.state?.gp || null, rate: Number(this.root.querySelector('[data-mrate]').value), bits: Number(this.root.querySelector('[data-mfmt]').value), onStep: setMsg });
           await a.saveFile(`${(t.name || t.title).replace(/\.[^.]+$/, '')} (SIMBA Master).wav`, res.wav, 'audio/wav');
           setMsg(`Terminé : ${f1(res.before.lufs, ' LUFS')} / ${f1(res.before.tp, ' dBTP')} → ${f1(res.after.lufs, ' LUFS')} / ${f1(res.after.tp, ' dBTP')} · rendu ${res.speed.toFixed(1)}× temps réel. Original conservé.`);
         } catch (err) { setMsg(`Échec : ${err.message}`); }

@@ -16,9 +16,10 @@ Ta musique reste sur ton appareil : pas de compte, pas de serveur, pas de suivi.
 - **Lecture en cours** : vue **vinyle 3D** synchronisée, paroles **mot par mot** (karaoké) avec décalage par titre, suggestions dans la file d'attente, partage de l'écoute, pochette animée.
 - **SIMBA Dual Playback** : vidéos MP4 / MOV / M4V importées depuis Fichiers, à regarder (VIDEO) ou à écouter comme un morceau (AUDIO ONLY), bascule instantanée sans coupure du son, plein écran, playlists mixtes. Aucun fichier converti ni dupliqué.
 - **SIMBA MASTERING ENGINE** : vraie chaîne DSP temps réel (EQ dynamique, multibande, transitoires, excitateur, saturation, image stéréo, de-esser, normalisation LUFS, limiteur True Peak), adaptée à la mesure de chaque morceau, 9 profils, comparaison A/B à niveau égal, SIMBA SOUND STUDIO, export WAV masterisé.
+- **SIMBA GENRE IQ** : style estimé par analyse du son (tempo, 808, charleys, triolets, dembow, voix…), 123 profils d’égalisation réellement distincts (rap FR / DZ / US, UK, afro, Maghreb, électro, classique…), recommandation avec confiance et alternatives, modes AUTO / HYBRID / MANUEL / ORIGINAL, éditeur 10-15-31 bandes et paramétrique, Personal Sound DNA.
 - **Hors ligne** : une fois chargée, l'app fonctionne sans connexion.
 
-Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md). Écouteurs sans fil : [`docs/BLUETOOTH.md`](docs/BLUETOOTH.md). Vidéos : [`docs/VIDEO.md`](docs/VIDEO.md). Mastering : [`docs/MASTERING.md`](docs/MASTERING.md).
+Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md). Écouteurs sans fil : [`docs/BLUETOOTH.md`](docs/BLUETOOTH.md). Vidéos : [`docs/VIDEO.md`](docs/VIDEO.md). Mastering : [`docs/MASTERING.md`](docs/MASTERING.md). Genre IQ : [`docs/GENRE-IQ.md`](docs/GENRE-IQ.md).
 
 ## Installer sur iPhone
 
@@ -68,6 +69,7 @@ python3 -m http.server 8000
 | `js/route.js` | Sortie audio, écouteurs sans fil, chien de garde du moteur |
 | `js/video.js` | Dual Playback : image vidéo synchronisée, miniatures, formats |
 | `js/master-worklet.js` · `js/mastering.js` · `js/studio.js` | SIMBA MASTERING ENGINE : DSP (AudioWorklet), adaptation, SIMBA SOUND STUDIO |
+| `js/genre-profiles.js` · `js/genreiq.js` · `js/genreui.js` | SIMBA GENRE IQ : 123 profils, analyse du style, recommandation, éditeur, Sound DNA |
 | `js/tags.js` | Lecture des métadonnées et pochettes |
 | `js/db.js` | Stockage local (IndexedDB) |
 | `sw.js` · `manifest.webmanifest` | Mode hors ligne et installation |

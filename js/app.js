@@ -1,6 +1,6 @@
 import { allTracks, putTrack, deleteTrack } from './db.js';
 import { readTags } from './tags.js';
-import { Engine, sound } from './audio.js';
+import { Engine, sound, saveSound } from './audio.js';
 import { Visualizer, setVisualContext } from './visualizer.js';
 import { FrameLoop, AudioFeatures } from './features.js';
 import { SceneRenderer, AmbientDriver, SCENE_MODES } from './scene.js';
@@ -16,13 +16,15 @@ import { AudioRoute } from './route.js';
 import { VideoView, isVideoFile, probeVideo, resLabel } from './video.js';
 import { Mastering, analyzeMastering, MASTER_PROFILES } from './mastering.js';
 import { SoundStudio } from './studio.js';
+import { GenreIQ, GenreView } from './genreui.js';
+import { GX_VERSION } from './genreiq.js';
 import { SmartCrossfade } from './crossfade.js';
 import { Analyzer, autoGainFor, suggestNext } from './dj.js';
 import { ToolsView } from './tools.js';
 import { VinylView } from './vinyl.js';
 import { VoiceControl } from './voice.js';
 import { DownloadManager } from './downloads.js';
-import { buildBackup, writeMp3Tags, saveFile } from './library.js';
+import { buildBackup, writeMp3Tags, saveFile, pickText } from './library.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -142,9 +144,14 @@ const tracker = new Tracker();
 const detector = new GenreDetector(engine);
 
 /* ---------- SIMBA MASTERING ENGINE (chaîne DSP entre la balance et la sortie) ---------- */
+// SIMBA GENRE IQ : profil d'égalisation de chaque morceau (appliqué par le moteur de mastering)
+const giq = new GenreIQ({
+  onChange: () => { mastering.update(); genreView?.refresh(); soundStudio?.refresh(); if (overlayStack.includes('player')) renderPlayer(); },
+});
 const mastering = new Mastering({
   engine,
   getTrack: () => current(),
+  genreProfile: (t) => giq.resolve(t),
   save: (t) => putTrack(t),
   onMeter: (m) => soundStudio?.meter(m),
 });
@@ -152,7 +159,7 @@ const mastering = new Mastering({
 const mxQueue = [];
 let mxBusy = false;
 function mxEnqueue(list, priority = false) {
-  const add = list.filter((t) => t && t.blob && t.kind !== 'video' && !t.mx && t.blob.size < 80e6 && !mxQueue.includes(t));
+  const add = list.filter((t) => t && t.blob && t.kind !== 'video' && (!t.mx || t.gx?.v !== GX_VERSION) && t.blob.size < 80e6 && !mxQueue.includes(t));
   if (priority) mxQueue.unshift(...add); else mxQueue.push(...add);
   mxRun();
 }
@@ -161,11 +168,12 @@ async function mxRun() {
   mxBusy = true;
   while (mxQueue.length) {
     const t = mxQueue.shift();
-    if (t.mx) continue;
-    try { t.mx = await analyzeMastering(t); } catch (e) { t.mx = { v: 1, src: 'analyse impossible', error: String(e.message || e), at: Date.now() }; }
+    if (t.mx && t.gx?.v === GX_VERSION) continue;
+    try { const r = await analyzeMastering(t); t.gx = r.gx; delete r.gx; t.mx = r; } catch (e) { t.mx = { v: 1, src: 'analyse impossible', error: String(e.message || e), at: Date.now() }; t.gx = { v: GX_VERSION, failed: true }; }
     try { await putTrack(t); } catch { /* ignore */ }
-    if (t.id === state.currentId) mastering.update();
+    if (t.id === state.currentId) { giq.changed(); }
     soundStudio?.refresh();
+    genreView?.refresh();
     await new Promise((r) => setTimeout(r, 150));
   }
   mxBusy = false;
@@ -927,7 +935,7 @@ function load(id) {
   detector.reset(t);
   engine.setTrackGain(trackGainFor(t));
   mastering.setTrack(t);
-  if (sound.master.on && !t.mx) mxEnqueue([t], true);
+  if (sound.master.on && (!t.mx || t.gx?.v !== GX_VERSION)) mxEnqueue([t], true);
   if (prefs.autoAnalyze || sound.autoGain) analyzer.enqueue([t], true);
   saveState();
   renderNowPlaying();
@@ -1608,6 +1616,7 @@ const np = new NowPlaying({
   onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
   swipeEnabled: () => prefs.gestures.swipeTrack !== false,
   extraItems: () => [
+    { id: 'genre', label: 'SIMBA Genre IQ', sub: (() => { const gp = current() ? giq.resolve(current()) : null; return gp ? `Profil : ${gp.name}` : sound.giq.mode === 'original' ? 'ORIGINAL : sans correction' : 'Style et profil d’égalisation'; })(), icon: 'wave' },
     { id: 'master', label: 'SIMBA Sound Studio', sub: `Mastering : ${MASTER_PROFILES[sound.master.profile].name}${mastering.abOn ? ' · A/B original' : ''}`, icon: 'sparkles' },
     { id: 'vinyl', label: vinylOn ? 'Vue pochette' : 'Vue vinyle 3D', sub: 'Platine synchronisée avec la lecture', icon: 'note' },
     { id: 'voice', label: 'Commande vocale', sub: voice.supported ? '« joue… », « suivant », « pause »' : 'Indisponible sur cet appareil', icon: 'mic' },
@@ -1617,6 +1626,7 @@ const np = new NowPlaying({
   ],
   onExtra: (id) => {
     if (id === 'master') { closeOverlay(); openMaster(); }
+    if (id === 'genre') { closeOverlay(); openGenre(); }
     if (id === 'vinyl') toggleVinyl();
     if (id === 'voice') startVoice();
     if (id === 'dj') openStudio('dj');
@@ -1930,6 +1940,7 @@ const toolsView = new ToolsView($('screen-studio'), {
 
 function openStudio(panel) {
   if (panel === 'master') { openMaster(); return; }
+  if (panel === 'genre') { openGenre(); return; }
   toolsView.open(panel);
   push('screen-studio');
 }
@@ -1939,7 +1950,8 @@ function openStudio(panel) {
 const soundStudio = new SoundStudio($('screen-master'), {
   mastering, engine, audio, current, toast,
   back: () => { soundStudio.close(); back(); },
-  analyzeCurrent: () => { const t = current(); if (t) { t.mx = null; mxEnqueue([t], true); } },
+  analyzeCurrent: () => { const t = current(); if (t) { t.mx = null; t.gx = null; mxEnqueue([t], true); } },
+  openGenre: () => openGenre(),
   analyzeAll: () => mxEnqueue(state.tracks),
   analyzedCount: () => state.tracks.filter((t) => t.mx?.lufs != null).length,
   getTracks: () => state.tracks,
@@ -1947,6 +1959,26 @@ const soundStudio = new SoundStudio($('screen-master'), {
   openStudioPanel: (p) => { toolsView.open(p); push('screen-studio'); },
   onChange: () => { if (overlayStack.includes('player')) renderPlayer(); },
 });
+/* ---------- SIMBA GENRE IQ ---------- */
+
+const genreView = new GenreView($('screen-genre'), {
+  giq, mastering, current, toast, saveFile, pickText,
+  back: () => back(),
+  analyze: () => { const t = current(); if (t) { t.gx = null; t.mx = null; mxEnqueue([t], true); } },
+});
+function openGenre() {
+  if (engine.active && !mastering.ready) mastering.init();
+  genreView.open();
+  push('screen-genre');
+}
+// Sound DNA : temps d'écoute par style
+let dnaTicks = 0;
+setInterval(() => {
+  if (audio.paused || !current()) return;
+  giq.listened(current(), 15);
+  if (++dnaTicks % 4 === 0) saveSound();
+}, 15000);
+
 function openMaster() {
   if (engine.active && !mastering.ready) mastering.init();
   soundStudio.open();

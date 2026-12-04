@@ -49,6 +49,15 @@ const DEFAULTS = {
     custom: { eq: [0, 0, 0, 0] },  // CUSTOM : basses, bas-médiums, présence, aigus (dB)
     hpDevices: [], hpActive: null, // profils d'écoute par appareil
   },
+  // SIMBA GENRE IQ (voir genreiq.js)
+  giq: {
+    mode: 'auto',      // auto | hybrid | manual | original
+    manual: null,      // profil choisi en mode MANUEL
+    choice: {},        // morceau → profil accepté / choisi
+    hybrid: {},        // profil → retouches (bandes, préampli, intensité)
+    custom: [],        // profils personnalisés
+    dna: { bass: 0, vocal: 0, bright: 0, width: 0, likes: {}, dislikes: {}, fam: {}, examples: [], edits: 0 },
+  },
 };
 
 /** Profils d'écouteurs : courbes de correction génériques (approximatives, non mesurées sur ton modèle). */
@@ -77,6 +86,7 @@ export const sound = (() => {
         hp: { ...DEFAULTS.hp, ...s.hp },
         spatial: { ...DEFAULTS.spatial, ...s.spatial },
         master: { ...structuredClone(DEFAULTS.master), ...s.master, mods: { ...s.master?.mods }, custom: { ...DEFAULTS.master.custom, ...s.master?.custom } },
+        giq: { ...structuredClone(DEFAULTS.giq), ...s.giq, dna: { ...structuredClone(DEFAULTS.giq.dna), ...s.giq?.dna } },
       };
     }
   } catch { /* ignore */ }
@@ -88,7 +98,7 @@ export function saveSound() {
 }
 export function resetSound() {
   // Les profils enregistrés et les réglages avancés (studio audio) sont conservés
-  const keep = { custom: sound.custom, paramPresets: sound.paramPresets, xfDur: sound.xfDur, autoGain: sound.autoGain, hp: sound.hp, spatial: sound.spatial, param: sound.param, paramOn: sound.paramOn, limiter: sound.limiter, master: sound.master };
+  const keep = { custom: sound.custom, paramPresets: sound.paramPresets, xfDur: sound.xfDur, autoGain: sound.autoGain, hp: sound.hp, spatial: sound.spatial, param: sound.param, paramOn: sound.paramOn, limiter: sound.limiter, master: sound.master, giq: sound.giq };
   Object.assign(sound, structuredClone(DEFAULTS), keep);
   saveSound();
 }

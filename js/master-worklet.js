@@ -515,8 +515,12 @@ class SimbaMaster extends AudioWorkletProcessor {
     // Gain d'égalisation A/B : original ramené au loudness du traitement (court terme)
     const inS = this.inM.short(), outS = this.outM.short();
     if (this.abMix > 0.99 && inS > -60 && outS > -60) {
-      const t = fromDb(Math.max(-24, Math.min(24, outS - inS))); // couvre la normalisation (jusqu'à +18 dB)
-      this.match += (t - this.match) * 0.01;
+      let want = Math.max(-24, Math.min(24, outS - inS)); // couvre la normalisation (jusqu'à +18 dB)
+      // L'original n'a pas de limiteur : son gain est plafonné par sa propre crête vraie (jamais de saturation)
+      const head = this.inM.tpMax > 0 ? p.lim.ceiling - db(this.inM.tpMax) : 24;
+      this.matchCapped = want > head + 0.3 ? Math.round((want - head) * 10) / 10 : 0;
+      want = Math.min(want, head);
+      this.match += (fromDb(want) - this.match) * 0.01;
     }
     // Mesures envoyées ~10 fois par seconde
     this.post += N;
@@ -528,7 +532,7 @@ class SimbaMaster extends AudioWorkletProcessor {
         in: { m: im.momentary(), s: inS, i: im.integrated(), lra: im.lra, tp: db(im.tpLast || 0), tpMax: db(im.tpMax), peak: db(im.peakLast || 0), corr: im.corr, width: im.width },
         out: { m: om.momentary(), s: outS, i: om.integrated(), tp: db(om.tpLast || 0), tpMax: db(om.tpMax), peak: db(om.peakLast || 0), corr: om.corr, width: om.width },
         gr: { mb: this.comps.map((c) => c.gr), broad: this.broad.gr, lim: this.limGr, limMax: this.limGrMax, dyn: this.dCut.slice(), trans: db(this.tGain) },
-        gain: this.gainNow, match: db(this.match), ab: p.bypass, off: p.off, latency: this.D / fs,
+        gain: this.gainNow, match: db(this.match), matchCapped: this.matchCapped || 0, ab: p.bypass, off: p.off, latency: this.D / fs,
       });
       this.limGrMax = 0;
     }
