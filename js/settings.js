@@ -8,6 +8,7 @@ import { I } from './icons.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
+export const BUILD = '18 · Immersive + LAB'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -232,7 +233,7 @@ export class SettingsView {
 
       <div class="version-card">
         <img src="icons/logo.svg" alt="">
-        <div><strong>SIMBA PLAYER</strong><span>v${VERSION}</span></div>
+        <div><strong>SIMBA PLAYER</strong><span>v${VERSION} · version ${BUILD}</span></div>
       </div>
     `;
   }
@@ -328,7 +329,7 @@ export class SettingsView {
         </section>
         <p class="note small">Les visualiseurs réagissent à la vraie analyse du son et nécessitent le <b>Traitement audio SIMBA</b> (Son &amp; Audio). Écran verrouillé, ils se mettent en veille ; la musique continue.</p>`,
       about: `
-        <div class="version-card big"><img src="icons/logo.svg" alt=""><div><strong>SIMBA PLAYER</strong><span>v${VERSION}</span></div></div>
+        <div class="version-card big"><img src="icons/logo.svg" alt=""><div><strong>SIMBA PLAYER</strong><span>v${VERSION} · version ${BUILD}</span></div></div>
         <section class="card pad">
           <p class="note">Lecteur de musique local conçu pour iPhone. Pour l’installer : Safari › Partager › « Sur l’écran d’accueil ». Il fonctionne alors en plein écran et hors ligne.</p>
           <p class="note">Formats : MP3, M4A/AAC, WAV, FLAC, AIFF (selon ton appareil). Les pochettes et infos intégrées aux fichiers sont lues automatiquement.</p>
