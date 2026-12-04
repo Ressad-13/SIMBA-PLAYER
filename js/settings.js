@@ -1,6 +1,7 @@
 // Préférences + écran Paramètres (et ses sous-pages).
 
 import { clearStats } from './stats.js';
+import { readBgLog } from './player.js';
 import { esc, fmtDur } from './util.js';
 import { I } from './icons.js';
 
@@ -130,6 +131,10 @@ export class SettingsView {
       api.toast('Bibliothèque supprimée');
       this.renderSub();
     }
+    if (name === 'clear-log') {
+      try { localStorage.removeItem('simba:bglog'); } catch { /* ignore */ }
+      this.renderSub();
+    }
     if (name === 'clear-stats') {
       if (!confirm('Effacer toutes tes statistiques d’écoute ?')) return;
       clearStats();
@@ -209,12 +214,20 @@ export class SettingsView {
         <section class="card pad">
           ${sw('autoNext', 'Enchaîner les titres', 'Lance le titre suivant à la fin d’un morceau')}
           ${sw('resume', 'Reprendre la lecture', 'Retrouve le titre et la position au prochain lancement')}
-          ${sw('processing', 'Traitement audio SIMBA', 'Égaliseur, effets et visualiseur réactif. Désactive-le si la lecture s’arrête écran verrouillé (prend effet au redémarrage).')}
+          ${sw('processing', 'Traitement audio SIMBA', 'Égaliseur, effets et visualiseur réactif. Écran verrouillé, SIMBA passe automatiquement sur le lecteur d’iOS pour que la musique continue (sans effets). Prend effet au redémarrage.')}
         </section>
         <section class="card link-card">
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>SIMBA Sound Intelligence</span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="eq"><span class="li-icon">${I.wave}</span><span>Égaliseur avancé</span><span class="chev">${I.chevron}</span></button>
-        </section>`,
+        </section>
+        <h3 class="sub-title">Diagnostic lecture en arrière-plan</h3>
+        <section class="card pad">
+          <div class="kv"><span>Session audio iOS 17+</span><b>${navigator.audioSession ? `Oui (${esc(navigator.audioSession.type)})` : 'Non disponible'}</b></div>
+          <div class="kv"><span>App installée</span><b>${matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'Oui' : 'Non (Safari)'}</b></div>
+          <div class="kv"><span>Appareil</span><b class="ua">${esc((navigator.userAgent.match(/OS [\d_]+/) || ['inconnu'])[0].replace(/_/g, '.'))}</b></div>
+          <pre class="bg-log">${esc(readBgLog().slice(-12).join('\n') || 'Aucun évènement pour l’instant.\nLance un titre puis verrouille l’écran.')}</pre>
+        </section>
+        <button class="outline-btn wide" data-act="clear-log">Effacer le diagnostic</button>`,
       files: `
         <section class="card pad">
           <div class="kv"><span>Titres</span><b>${tracks.length}</b></div>

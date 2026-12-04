@@ -1,0 +1,163 @@
+// Lecture fiable en arrière-plan sur iPhone.
+//
+// Sur iOS, un <audio> branché sur Web Audio (égaliseur, visualiseur) devient muet quand l'écran
+// se verrouille : iOS suspend l'AudioContext. Un <audio> « natif », lui, continue de jouer.
+//
+// Stratégie « miroir » : deux éléments jouent en même temps, synchronisés.
+//   - `fx`  : branché sur le moteur SIMBA, audible au premier plan ;
+//   - `nat` : jamais branché, joue en silencieux (muted) au premier plan.
+// Au verrouillage, on rend simplement le son à `nat` (aucun play() à lancer en arrière-plan,
+// donc rien qu'iOS puisse refuser) et on coupe `fx`. Au retour, on fait l'inverse.
+
+const FORWARD = ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'pause', 'ended', 'error', 'ratechange', 'seeking', 'seeked'];
+const DRIFT = 0.3; // écart toléré entre les deux lecteurs (s)
+const LOG_KEY = 'simba:bglog';
+
+export function bgLog(msg) {
+  try {
+    const log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
+    log.push(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`);
+    localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(-30)));
+  } catch { /* ignore */ }
+}
+export function readBgLog() {
+  try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch { return []; }
+}
+
+export class DualAudio extends EventTarget {
+  constructor(fx, nat) {
+    super();
+    this.fx = fx;
+    this.nat = nat;
+    this.el = fx;            // lecteur audible / de référence
+    this.wireless = false;
+    this.useMirror = () => true; // faux si le moteur SIMBA n'est pas actif (un seul lecteur suffit)
+    this.wantsNative = () => false;
+    nat.muted = true;
+
+    for (const el of [fx, nat]) {
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      for (const type of FORWARD) {
+        el.addEventListener(type, () => { if (el === this.el) this.dispatchEvent(new Event(type)); });
+      }
+      el.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
+        const ev = new Event('webkitplaybacktargetavailabilitychanged');
+        ev.availability = e.availability;
+        this.dispatchEvent(ev);
+      });
+      el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+        this.wireless = !!el.webkitCurrentPlaybackTargetIsWireless;
+        this.sync();
+      });
+    }
+    // Garde le lecteur silencieux calé sur le lecteur audible
+    fx.addEventListener('timeupdate', () => this.keepInSync());
+    nat.addEventListener('timeupdate', () => this.keepInSync());
+    // Si iOS met en pause le lecteur audible (interruption), on le note pour le diagnostic
+    this.lastPauseCall = 0;
+    const external = (el) => el === this.el && document.hidden && !el.ended && Date.now() - this.lastPauseCall > 800;
+    fx.addEventListener('pause', () => { if (external(fx)) bgLog('⚠ iOS a mis SIMBA Sound en pause'); });
+    nat.addEventListener('pause', () => { if (external(nat)) bgLog('⚠ iOS a mis le lecteur natif en pause'); });
+  }
+
+  get other() { return this.el === this.fx ? this.nat : this.fx; }
+  get native() { return this.el === this.nat; }
+
+  /* ---------- Interface d'un élément audio ---------- */
+
+  get src() { return this.el.src; }
+  set src(v) {
+    this.fx.src = v;
+    if (this.useMirror() || this.el === this.nat) this.nat.src = v;
+  }
+  get currentTime() { return this.el.currentTime; }
+  set currentTime(v) {
+    this.el.currentTime = v;
+    if (this.other.getAttribute('src')) { try { this.other.currentTime = v; } catch { /* ignore */ } }
+  }
+  get duration() { return this.el.duration; }
+  get paused() { return this.el.paused; }
+  get ended() { return this.el.ended; }
+  get error() { return this.el.error; }
+  get readyState() { return this.el.readyState; }
+  get playbackRate() { return this.el.playbackRate; }
+  set playbackRate(v) { this.fx.playbackRate = v; this.nat.playbackRate = v; }
+  set preservesPitch(v) { for (const el of [this.fx, this.nat]) { el.preservesPitch = v; el.webkitPreservesPitch = v; } }
+  set webkitPreservesPitch(v) { this.preservesPitch = v; }
+  getAttribute(n) { return this.el.getAttribute(n); }
+  removeAttribute(n) { this.fx.removeAttribute(n); this.nat.removeAttribute(n); }
+  load() { this.fx.load(); this.nat.load(); }
+  webkitShowPlaybackTargetPicker() { this.el.webkitShowPlaybackTargetPicker(); }
+
+  /** Les deux lecteurs démarrent dans le même geste : iOS les autorise tous les deux. */
+  play() {
+    const main = this.el.play();
+    const o = this.other;
+    const src = this.el.getAttribute('src');
+    if ((this.useMirror() || this.el === this.nat) && src) {
+      if (o.getAttribute('src') !== src) o.src = src;
+      if (o === this.nat) o.muted = true;
+      try { o.currentTime = this.el.currentTime; } catch { /* ignore */ }
+      o.play()?.catch?.((e) => bgLog(`miroir refusé : ${e.name}`));
+    }
+    return main;
+  }
+
+  pause() { this.lastPauseCall = Date.now(); this.fx.pause(); this.nat.pause(); }
+
+  keepInSync() {
+    const a = this.el, b = this.other;
+    if (b.paused || a.paused || !b.getAttribute('src')) return;
+    if (b.getAttribute('src') !== a.getAttribute('src')) return;
+    if (Math.abs(a.currentTime - b.currentTime) > DRIFT) { try { b.currentTime = a.currentTime; } catch { /* ignore */ } }
+  }
+
+  /* ---------- Relais ---------- */
+
+  sync() {
+    return this.switchTo(this.wantsNative() || this.wireless ? this.nat : this.fx);
+  }
+
+  async switchTo(target) {
+    const from = this.el;
+    if (target === from) return;
+    const src = from.getAttribute('src');
+    const playing = !!src && !from.paused && !from.ended;
+    const t = from.currentTime;
+    this.el = target;
+
+    if (src && target.getAttribute('src') !== src) target.src = src;
+    if (src && Math.abs(target.currentTime - t) > DRIFT) { try { target.currentTime = t; } catch { /* ignore */ } }
+    target.playbackRate = from.playbackRate;
+
+    // Rendre le son au nouveau lecteur, couper l'ancien
+    target.muted = false;
+    from.muted = true;
+
+    if (playing && target.paused) {
+      try { await target.play(); bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} (démarré)`); } catch (e) {
+        bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} refusé : ${e.name}`);
+        // On retombe sur l'ancien lecteur plutôt que de couper la musique
+        this.el = from; from.muted = false;
+        return;
+      }
+    } else if (playing) {
+      bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} (son rendu)`);
+    }
+    if (target === this.fx) { this.fx.muted = false; this.nat.muted = true; }
+    if (!this.useMirror() && from === this.nat && target === this.fx) from.pause();
+
+    this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
+    this.dispatchEvent(new Event('timeupdate'));
+    this.dispatchEvent(new Event('handoff'));
+  }
+}
+
+/** iOS 17+ : déclare une session « lecture » (arrière-plan, ignore le bouton silencieux). */
+export function claimPlaybackSession() {
+  try {
+    if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return true; }
+  } catch { /* non pris en charge */ }
+  return false;
+}
