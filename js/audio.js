@@ -43,7 +43,7 @@ const DEFAULTS = {
   spatial: { on: false, width: 1.35, crossfeed: 0.3, room: 0.18 }, // Spatial Audio SIMBA
   // SIMBA MASTERING ENGINE (voir mastering.js / master-worklet.js)
   master: {
-    on: true, profile: 'pure', auto: true, genre: 'auto',
+    on: true, sim: 'auto', profile: 'pure', auto: true, genre: 'auto',  // sim : original | auto | hybrid | manual
     target: -14, ceiling: -1, preserve: true, light: false,
     mods: {},                      // { [module]: { on: true|false|null (auto), amt: 0–2 } }
     custom: { eq: [0, 0, 0, 0] },  // CUSTOM : basses, bas-médiums, présence, aigus (dB)
@@ -268,8 +268,9 @@ export class Engine {
     if (!this.ctx) return;
     const M = sound.master;
     // Profil ORIGINAL : signal strictement non traité (toute la chaîne neutre)
-    const pure = sound.mode === 'pure' || (M.on && M.profile === 'original');
-    const mastering = !!this.masterReady && M.on && M.profile !== 'original';
+    const simOriginal = (M.sim || 'auto') === 'original' || (M.sim === 'manual' && M.profile === 'original');
+    const pure = sound.mode === 'pure' || (M.on && simOriginal);
+    const mastering = !!this.masterReady && M.on && !simOriginal;
     const eq = !pure && sound.eqOn !== false;
     this.bands.forEach((b, i) => this.set(b.gain, eq ? sound.bands[i] : 0));
     this.set(this.bassF.gain, eq ? sound.bass : 0);

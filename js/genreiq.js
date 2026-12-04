@@ -106,11 +106,13 @@ function peaks(o, minGap) {
  */
 export async function extractFeatures(buf, mx = null, bpmHint = null) {
   const fs = buf.sampleRate, L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
-  // Partie centrale (évite intro / outro), 150 s maximum
-  const total = L.length, len = Math.min(total, Math.round(fs * 150));
-  const start = Math.max(0, Math.min(Math.round(total * 0.15), total - len));
-  const HOP = Math.round(fs / 86), fps = fs / HOP, frames = Math.floor(len / HOP);
-  if (frames < fps * 8) return null;
+  // Enveloppes sur tout le morceau (sections) ; rythme mesuré sur la partie centrale (150 s maximum)
+  const total = L.length;
+  const HOP = Math.round(fs / 86), fps = fs / HOP, framesAll = Math.floor(total / HOP);
+  if (framesAll < fps * 8) return null;
+  const cLen = Math.min(framesAll, Math.round(fps * 150));
+  const c0 = Math.max(0, Math.min(Math.round(framesAll * 0.15), framesAll - cLen));
+  const frames = framesAll, start = 0;
   const f = {
     sub: new BQ('lp', 60, 0.7, fs), lowA: new BQ('hp', 60, 0.7, fs), lowB: new BQ('lp', 160, 0.7, fs),
     vocA: new BQ('hp', 300, 0.7, fs), vocB: new BQ('lp', 3400, 0.7, fs), midA: new BQ('hp', 150, 0.7, fs), midB: new BQ('lp', 2500, 0.7, fs),
@@ -128,7 +130,11 @@ export async function extractFeatures(buf, mx = null, bpmHint = null) {
     if ((k & 4095) === 4095) await pause();
   }
   const lg = (arr) => Float32Array.from(arr, (v) => Math.log10(v + 1e-9) * 10);
-  const oLow = onsets(lg(eLow)), oMid = onsets(lg(eMid)), oHi = onsets(lg(eHi)), oAll = onsets(lg(eAll));
+  const sections = findSections({ eSub, eLow, eVoc, eHi, eAll }, fps);
+  const sib = sibilance(eVoc, eHi);
+  // Analyse rythmique : partie centrale uniquement
+  const cut = (a) => a.subarray(c0, c0 + cLen);
+  const oLow = onsets(lg(cut(eLow))), oMid = onsets(lg(cut(eMid))), oHi = onsets(lg(cut(eHi))), oAll = onsets(lg(cut(eAll)));
   await pause();
 
   // Tempo
@@ -141,7 +147,7 @@ export async function extractFeatures(buf, mx = null, bpmHint = null) {
 
   // Charleys : densité et roulements
   const hp = peaks(oHi, 3);
-  const secs = frames / fps;
+  const secs = cLen / fps;
   const hats = hp.length / secs;
   let fast = 0; for (let i = 1; i < hp.length; i++) if (hp[i] - hp[i - 1] < P / 5) fast++;
   const roll = hp.length > 4 ? fast / (hp.length - 1) : 0;
@@ -170,6 +176,9 @@ export async function extractFeatures(buf, mx = null, bpmHint = null) {
   const p95 = sorted[Math.floor(sorted.length * 0.95)] || 1e-9;
   let held = 0; for (const v of eSub) if (v > p95 * 0.25) held++;
   const subSus = held / frames;
+  // Caractère des frappes : force moyenne des attaques de grosse caisse (graves) et de caisse claire (médiums)
+  let kick = 0, snare = 0; for (let i = 0; i < oLow.length; i++) { kick += oLow[i]; snare += oMid[i]; }
+  kick /= oLow.length; snare /= oMid.length;
   let subShare = 0, allSum = 0; for (let k = 0; k < frames; k++) { subShare += eSub[k]; allSum += eAll[k]; }
   subShare = 10 * Math.log10((subShare + 1e-12) / (allSum + 1e-12));
 
@@ -199,7 +208,83 @@ export async function extractFeatures(buf, mx = null, bpmHint = null) {
     subSus: r2(subSus), subShare: Math.round(subShare * 10) / 10, vocal: r2(vocal), vocShare: r2(vocShare), perc: r2(perc),
     sub: rel(0), bass: rel(1), lowmid: rel(2), pres: rel(4), air: rel(5),
     lra: mx?.lra ?? null, plr: mx?.crest ?? null, corr: mx?.corr ?? null, width: mx?.width ?? null,
+    kick: r2(kick), snare: r2(snare), sib: r2(sib),
+    duration: Math.round(framesAll / fps), sections,
   };
+}
+
+/**
+ * Sibilances : part des instants où l'aigu (> 6 kHz) jaillit brièvement par rapport à la voix (300–3400 Hz),
+ * pendant que la voix est présente. Indicateur (les charleys peuvent y contribuer), pas une mesure absolue.
+ */
+function sibilance(eVoc, eHi) {
+  const n = eVoc.length; if (n < 50) return 0;
+  const vs = Float32Array.from(eVoc).sort(), vMed = vs[Math.floor(n * 0.5)];
+  let hits = 0, voiced = 0;
+  for (let i = 10; i < n - 10; i++) {
+    if (eVoc[i] < vMed) continue;
+    voiced++;
+    let loc = 0; for (let j = i - 10; j <= i + 10; j++) loc += eHi[j]; loc /= 21;
+    if (eHi[i] > 0.35 * eVoc[i] && eHi[i] > 2.5 * loc) hits++;
+  }
+  return voiced ? hits / voiced : 0;
+}
+
+/**
+ * Sections musicales (estimation) : courbe de nouveauté sur le loudness, la part de voix, des graves et des aigus
+ * (résolution 1 s, fenêtres de 4 s), frontières ≥ 8 s, puis étiquetage selon l'énergie, la voix et la position.
+ */
+export function findSections(E, fps) {
+  const per = Math.round(fps), S = Math.floor(E.eAll.length / per);
+  if (S < 24) return [];
+  const L = [], V = [], B = [], H = [];
+  for (let s = 0; s < S; s++) {
+    let a = 0, v = 0, b = 0, h = 0;
+    for (let k = s * per; k < (s + 1) * per; k++) { a += E.eAll[k]; v += E.eVoc[k]; b += E.eSub[k] + E.eLow[k]; h += E.eHi[k]; }
+    L.push(10 * Math.log10(a / per + 1e-12)); V.push(v / (a + 1e-12)); B.push(10 * Math.log10(b / (a + 1e-12) + 1e-9)); H.push(10 * Math.log10(h / (a + 1e-12) + 1e-9));
+  }
+  // Indicateurs standardisés (aucun ne domine), nouveauté = écart entre fenêtres de 4 s avant / après
+  const z = (arr) => { let m0 = 0, q0 = 0; for (const x of arr) { m0 += x; q0 += x * x; } m0 /= arr.length; const sd0 = Math.sqrt(Math.max(1e-9, q0 / arr.length - m0 * m0)); return arr.map((x) => (x - m0) / sd0); };
+  const zL = z(L), zV = z(V), zB = z(B), zH = z(H);
+  const W = 4, nov = new Float64Array(S);
+  const mean = (arr, a0, b0) => { let t = 0; for (let i = a0; i < b0; i++) t += arr[i]; return t / (b0 - a0); };
+  for (let s = W; s < S - W; s++) {
+    nov[s] = Math.abs(mean(zL, s, s + W) - mean(zL, s - W, s)) + Math.abs(mean(zV, s, s + W) - mean(zV, s - W, s))
+      + Math.abs(mean(zB, s, s + W) - mean(zB, s - W, s)) + Math.abs(mean(zH, s, s + W) - mean(zH, s - W, s));
+  }
+  // Seuil robuste (médiane + écart absolu médian) ; frontières choisies par force décroissante, espacées de ≥ 8 s
+  const sortedN = Array.from(nov).sort((x, y) => x - y), medN = sortedN[Math.floor(S / 2)];
+  const mad = Array.from(nov, (x) => Math.abs(x - medN)).sort((x, y) => x - y)[Math.floor(S / 2)] * 1.4826;
+  const cand = [];
+  for (let s = W; s < S - W; s++) if (nov[s] > medN + 2 * mad && nov[s] > 0.6 && nov[s] >= nov[s - 1] && nov[s] >= nov[s + 1]) cand.push(s);
+  cand.sort((x, y) => nov[y] - nov[x]);
+  const cuts = [0];
+  for (const c of cand) { if (cuts.length >= 12) break; if (cuts.every((k) => Math.abs(k - c) >= 8) && S - c >= 6) cuts.push(c); }
+  cuts.sort((x, y) => x - y);
+  cuts.push(S);
+  const segs = [];
+  for (let i = 0; i < cuts.length - 1; i++) { const a = cuts[i], b = cuts[i + 1]; segs.push({ start: a, end: b, L: mean(L, a, b), V: mean(V, a, b), B: mean(B, a, b), H: mean(H, a, b) }); }
+  const sorted = [...L].sort((x, y) => x - y), med = sorted[Math.floor(S / 2)], p75 = sorted[Math.floor(S * 0.75)];
+  // Référence de voix : médiane des sections intérieures (intro / outro calmes exclues)
+  const inner = segs.filter((g, i) => !((i === 0 || i === segs.length - 1) && g.L < med - 2.5));
+  const vs = (inner.length ? inner : segs).map((g) => g.V).sort((x, y) => x - y), vMed = vs[Math.floor(vs.length / 2)];
+  // Références : médianes (une intro / outro calme ne doit pas faire paraître tout le reste « trop aigu »)
+  const medOf = (arr) => [...arr].sort((x, y) => x - y)[Math.floor(arr.length / 2)];
+  const Bm = medOf(B), Hm = medOf(H);
+  segs.forEach((g, i) => {
+    let label = 'couplet';
+    if (g.V < vMed * 0.75) label = 'instrumental';
+    else if (g.L >= p75 - 0.5) label = 'refrain';
+    if (i === 0 && g.L < med - 2.5) label = 'intro';
+    if (i === segs.length - 1 && segs.length > 1 && g.L < med - 2.5) label = 'outro';
+    g.label = label;
+    g.L = Math.round((g.L - med) * 10) / 10; g.V = Math.round(g.V * 100) / 100;
+    g.B = Math.round((g.B - Bm) * 10) / 10; g.H = Math.round((g.H - Hm) * 10) / 10;
+  });
+  // Pont : section unique de la seconde moitié, différente de toutes les autres (ni refrain ni couplet répétés)
+  const late = segs.filter((g, i) => i > 0 && i < segs.length - 1 && g.start > S * 0.5 && g.label === 'couplet');
+  for (const g of late) { const close = segs.filter((o) => o !== g && Math.abs(o.L - g.L) < 1.5 && Math.abs(o.B - g.B) < 1.5 && Math.abs(o.H - g.H) < 1.5); if (!close.length) { g.label = 'pont'; break; } }
+  return segs;
 }
 const r2 = (x) => Math.round(x * 100) / 100;
 

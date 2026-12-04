@@ -1596,3 +1596,33 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .gq-pb label { display: flex; align-items: center; gap: 3px; color: var(--muted); }
 .gq-pb .sel { max-width: none; font-size: 12px; padding: 5px; }
 .gq-honest { margin-top: 6px; }
+
+/* =====================================================================
+   SIMBA SOUND INTELLIGENCE — morceau par morceau (v26)
+   ===================================================================== */
+.sim-modes { margin-bottom: 6px; }
+.sm-panel { padding-top: 10px; }
+.sm-row { padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .06); }
+.sm-row:first-of-type { border-top: 0; }
+.sm-h { display: flex; align-items: center; gap: 8px; }
+.sm-h b { flex: 1; font-size: 13px; color: #a8acd0; font-weight: 600; }
+.sm-row.on .sm-h b { color: #fff; }
+.sm-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .15); flex: none; }
+.sm-row.on .sm-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.sm-kind { font-style: normal; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; letter-spacing: .4px; }
+.sm-kind.mesurable { background: color-mix(in srgb, var(--cyan) 18%, transparent); color: #bdeeff; }
+.sm-kind.protection { background: color-mix(in srgb, var(--green) 16%, transparent); color: #b9f5d6; }
+.sm-kind.subjectif { background: rgba(255, 170, 60, .16); color: #ffd9a6; }
+.sm-row p { margin: 4px 0 0 17px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.sm-ctl { margin: 6px 0 0 17px; align-items: center; }
+.sm-ctl span { font-size: 11px; color: var(--muted); margin-left: 6px; align-self: center; }
+.sec-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; margin: 4px 0 8px; gap: 2px; }
+.sec-bar i { position: relative; display: block; min-width: 4px; background: rgba(255, 255, 255, .08); }
+.sec-bar i span { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 9px; color: #dfe2ff; overflow: hidden; white-space: nowrap; }
+.sec-bar .sec-refrain { background: color-mix(in srgb, var(--violet) 55%, transparent); }
+.sec-bar .sec-couplet { background: color-mix(in srgb, var(--blue) 40%, transparent); }
+.sec-bar .sec-instrumental { background: color-mix(in srgb, var(--cyan) 30%, transparent); }
+.sec-bar .sec-pont { background: rgba(255, 170, 60, .35); }
+.sec-bar .sec-intro, .sec-bar .sec-outro { background: rgba(255, 255, 255, .12); }
+.sec-bar i.cur { outline: 2px solid #fff; outline-offset: -2px; box-shadow: 0 0 12px var(--glow-c); }
+.gq-simnote { padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--cyan) 10%, transparent); }

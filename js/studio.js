@@ -3,7 +3,7 @@
 // l'état « traité » n'est affiché que si le signal traverse réellement la chaîne.
 
 import { sound, saveSound, HP_PROFILES } from './audio.js';
-import { MASTER_PROFILES, GENRES, TARGETS, MODULES, renderMastered, benchmark } from './mastering.js';
+import { MASTER_PROFILES, GENRES, TARGETS, MODULES, SIM_MODES, SMART_MODULES, simMode, effProfile, renderMastered, benchmark } from './mastering.js';
 import { esc } from './util.js';
 import { I } from './icons.js';
 
@@ -34,7 +34,7 @@ export class SoundStudio {
     if (engine.ctx.state !== 'running') return ['warn', `Moteur audio ${engine.ctx.state}`];
     if (!this.S.on) return ['off', 'Mastering désactivé : son du lecteur sans ce traitement'];
     if (!mastering.ready) return ['warn', mastering.reason];
-    if (this.S.profile === 'original') return ['off', 'ORIGINAL : signal non traité'];
+    if (effProfile() === 'original') return ['off', 'ORIGINAL : source intacte, aucun traitement'];
     if (!audio.paused && Date.now() - this.lastMeterAt > 1500) return ['warn', 'Aucun signal reçu par le processeur'];
     if (mastering.abOn) return ['ab', mastering.meter?.matchCapped ? `A/B : original remonté au maximum sans saturer (${mastering.meter.matchCapped} LU sous le traitement)` : 'A/B : écoute de l’original, au même loudness'];
     return ['ok', 'Signal traité en temps réel par SIMBA MASTERING ENGINE'];
@@ -53,14 +53,19 @@ export class SoundStudio {
 
       <section class="card ms-ab">
         <div class="ms-now"><small>EN COURS</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
-        <button class="ab-btn${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && S.profile !== 'original' ? '' : 'disabled'}>
+        <button class="ab-btn${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && effProfile() !== 'original' ? '' : 'disabled'}>
           <span class="ab-a">ORIGINAL</span><span class="ab-b">PROCESSED</span><i></i></button>
         <p class="note small">Comparaison au même loudness : l’original est ramené au niveau du son traité (mesure LUFS court terme), pour juger le traitement et non le volume.</p>
       </section>
 
-      <h3 class="sub-title">Profil sonore</h3>
-      <div class="ms-profiles">${Object.entries(MASTER_PROFILES).map(([k, p]) => `
-        <button class="ms-prof${S.profile === k ? ' on' : ''}" data-mprof="${k}"><b>${p.name}</b><small>${p.sub}</small></button>`).join('')}</div>
+      <h3 class="sub-title">SIMBA SOUND INTELLIGENCE · mode</h3>
+      <div class="gq-modes sim-modes">${Object.entries(SIM_MODES).map(([k, mo]) => `<button role="radio" aria-checked="${simMode() === k}" class="${simMode() === k ? 'on' : ''}" data-msim="${k}">${mo.name}</button>`).join('')}</div>
+      <p class="note small gq-modenote">${SIM_MODES[simMode()].sub}</p>
+      ${simMode() === 'auto' || simMode() === 'hybrid' ? this.smartPanel(t, st) : ''}
+      ${simMode() === 'manual' ? `<h3 class="sub-title">Préréglage de départ (MANUAL)</h3>
+      <div class="ms-profiles">${Object.entries(MASTER_PROFILES).filter(([k]) => k !== 'original').map(([k, p]) => `
+        <button class="ms-prof${effProfile() === k ? ' on' : ''}" data-mprof="${k}"><b>${p.name}</b><small>${p.sub}</small></button>`).join('')}</div>` : ''}
+      ${this.trackProfile(t)}
 
       <h3 class="sub-title">Mesures en direct</h3>
       <section class="card pad ms-meters">
@@ -115,15 +120,15 @@ export class SoundStudio {
         <p class="note small">Mesure EBU R128 / ITU-R BS.1770 (pondération K, portes −70 et −10). −23 LUFS est la cible de diffusion broadcast : pour la musique, −16 à −14 LUFS est plus adapté.</p>
       </section>
 
-      <h3 class="sub-title">Chaîne de traitement</h3>
+      ${simMode() === 'manual' ? `<h3 class="sub-title">Chaîne de traitement (MANUAL)</h3>
       <section class="card pad ms-mods">${MODULES.map(([k, label]) => {
         const amt = Math.round((mods[k]?.amt ?? 1) * 100);
         const noAmt = k === 'norm' || k === 'lim' || k === 'hpf';
         return `<div class="ms-mod"><div class="ms-mod-h"><b>${label}</b>
           <div class="seg-mini wide">${[['auto', 'Auto'], ['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button data-mmod="${k}" data-v="${v}" class="${modState(k) === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
           ${noAmt ? '' : `<label class="range-row"><span>Intensité<b data-out>${amt} %</b></span><input type="range" min="0" max="200" step="10" value="${amt}" data-mamt="${k}"></label>`}</div>`;
-      }).join('')}</section>
-      ${S.profile === 'custom' ? `<h3 class="sub-title">CUSTOM : égalisation</h3><section class="card pad">${['Basses 90 Hz', 'Bas-médiums 350 Hz', 'Présence 3,2 kHz', 'Aigus 9 kHz'].map((l, i) => `
+      }).join('')}</section>` : ''}
+      ${simMode() === 'manual' && effProfile() === 'custom' ? `<h3 class="sub-title">CUSTOM : égalisation</h3><section class="card pad">${['Basses 90 Hz', 'Bas-médiums 350 Hz', 'Présence 3,2 kHz', 'Aigus 9 kHz'].map((l, i) => `
         <label class="range-row"><span>${l}<b data-out>${S.custom.eq[i]} dB</b></span><input type="range" min="-6" max="6" step="0.5" value="${S.custom.eq[i]}" data-mceq="${i}"></label>`).join('')}</section>` : ''}
 
       <h3 class="sub-title">Écouteurs : optimisation</h3>
@@ -152,6 +157,53 @@ export class SoundStudio {
       </section>`;
     this.canvas = this.root.querySelector('.ms-canvas');
     this.tick(true);
+  }
+
+  /** AUTO / HYBRID : décisions module par module pour ce morceau, avec la raison mesurée. */
+  smartPanel(t, st) {
+    const mods = st.modules;
+    if (!t) return '';
+    if (!mods) return '<section class="card pad"><p class="note">Décisions disponibles dès que le moteur traite ce morceau.</p></section>';
+    const hybrid = simMode() === 'hybrid';
+    const user = t.sip?.user?.mods || {};
+    const kinds = { mesurable: 'mesurable', protection: 'protection', subjectif: 'subjectif' };
+    const row = ([k, label, kind]) => {
+      const d = mods[k]; if (!d) return '';
+      const u = user[k]?.on;
+      return `<div class="sm-row${d.on ? ' on' : ''}"><div class="sm-h"><i class="sm-dot"></i><b>${label}</b><em class="sm-kind ${kind}">${kinds[kind]}</em></div>
+        <p>${esc(d.why)}</p>
+        ${hybrid ? `<div class="seg-mini wide sm-ctl">${[['auto', 'IA'], ['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button data-strk="${k}" data-v="${v}" class="${(u == null ? 'auto' : u ? 'on' : 'off') === v ? 'on' : ''}">${l}</button>`).join('')}<span>pour ce morceau</span></div>` : ''}</div>`;
+    };
+    const trim = t.sip?.user?.eq || [0, 0, 0, 0];
+    return `<h3 class="sub-title">Décisions pour ce morceau</h3>
+      <section class="card pad sm-panel">
+        <p class="note small"><b>Mesurable</b> : corrige un écart mesuré. <b>Protection</b> : n’agit que si un risque apparaît (crête, phase, sibilance). <b>Subjectif</b> : question de goût, jamais activé en AUTO.</p>
+        ${SMART_MODULES.map(row).join('')}
+      </section>
+      ${hybrid ? `<h3 class="sub-title">Ajustements pour ce morceau</h3><section class="card pad">${['Graves 90 Hz', 'Bas-médiums 350 Hz', 'Présence 3,2 kHz', 'Aigus 9 kHz'].map((l, i) => `
+        <label class="range-row"><span>${l}<b data-out>${trim[i] > 0 ? '+' : ''}${trim[i]} dB</b></span><input type="range" min="-4" max="4" step="0.5" value="${trim[i]}" data-strim="${i}"></label>`).join('')}
+        <button class="outline-btn wide" data-mact="trk-reset">Revenir aux recommandations pour ce morceau</button></section>` : ''}`;
+  }
+
+  /** Profil sonore propre au morceau : sections, empreinte, comparaison original / optimisé. */
+  trackProfile(t) {
+    if (!t) return '';
+    const sec = t.gx?.sections || [], dur = t.gx?.duration || t.duration || 1;
+    const sip = t.sip, c = sip?.compare;
+    const cur = this.api.mastering.section;
+    return `<h3 class="sub-title">Profil sonore du morceau</h3><section class="card pad">
+      ${sec.length ? `<div class="sec-bar">${sec.map((x) => `<i class="sec-${x.label}${cur === x ? ' cur' : ''}" style="width:${((x.end - x.start) / dur) * 100}%" title="${x.label}"><span>${x.label}</span></i>`).join('')}</div>
+        <p class="note small">Sections estimées d’après l’énergie, la voix, les graves et les aigus. ${this.api.mastering.state?.smart ? `Section en cours : <b>${esc(cur?.label || '—')}</b>${this.api.mastering.sectionAdj && (this.api.mastering.sectionAdj.presence || this.api.mastering.sectionAdj.low) ? ' · protection anti-dureté / graves active' : ' · aucune correction de section nécessaire'}.` : ''} Le volume n’est jamais modifié section par section : la dynamique du morceau est préservée.</p>` : '<p class="note small">Sections : disponibles après l’analyse.</p>'}
+      <div class="kv"><span>Empreinte du fichier</span><b class="ua">${esc(sip?.id || '—')}</b></div>
+      <div class="kv"><span>Style · confiance</span><b>${sip?.genre ? `${esc(sip.genre.fam)} · ${Math.round(sip.genre.conf * 100)} %` : '—'}</b></div>
+      ${t.gx && !t.gx.failed ? `<div class="kv"><span>Frappes (grosse caisse · caisse claire)</span><b>${t.gx.kick} · ${t.gx.snare}</b></div><div class="kv"><span>Indice de sibilance</span><b>${Math.round((t.gx.sib || 0) * 100)} %</b></div>` : ''}
+      <p class="gq-h">Original / optimisé (mesuré pendant l’écoute)</p>
+      ${c ? `<table class="ms-table"><tr><th></th><th>Original</th><th>Optimisé</th></tr>
+        <tr><td>Loudness intégré</td><td>${c.inLufs} LUFS</td><td>${c.outLufs} LUFS</td></tr>
+        <tr><td>True Peak</td><td>${c.inTp} dBTP</td><td>${c.outTp} dBTP</td></tr>
+        <tr><td>Dynamique (PLR)</td><td>${c.inPlr} dB</td><td>${c.outPlr} dB</td></tr></table>
+        <p class="note small">Mesures objectives. Le reste (timbre, clarté) se juge à l’oreille avec le bouton A/B à niveau égal.</p>` : '<p class="note small">Disponible après une écoute complète du morceau.</p>'}
+    </section>`;
   }
 
   start() {
@@ -239,6 +291,13 @@ export class SoundStudio {
     if ('back' in d) { a.back(); return; }
     if ('ab' in d) { a.mastering.ab(!a.mastering.abOn); this.render(); a.onChange(); return; }
     if (d.mprof) { S.profile = d.mprof; a.mastering.ab(false); this.commit(); return; }
+    if (d.msim) { S.sim = d.msim; a.mastering.ab(false); this.commit(); return; }
+    if (d.strk) {
+      const t = a.current(); if (!t) return;
+      t.sip = t.sip || {}; t.sip.user = t.sip.user || {}; t.sip.user.mods = t.sip.user.mods || {};
+      if (d.v === 'auto') delete t.sip.user.mods[d.strk]; else t.sip.user.mods[d.strk] = { on: d.v === 'on' };
+      a.saveSip(t); this.commit(); return;
+    }
     if (d.mtarget !== undefined) { S.target = d.mtarget === 'null' ? null : Number(d.mtarget); this.commit(); return; }
     if (d.mmod) { S.mods[d.mmod] = { ...S.mods[d.mmod], on: d.v === 'auto' ? null : d.v === 'on' }; this.commit(); return; }
     if (d.mdev !== undefined) {
@@ -249,6 +308,7 @@ export class SoundStudio {
     switch (d.mact) {
       case 'analyze': a.analyzeCurrent(); a.toast('Analyse en cours…'); break;
       case 'genre': a.openGenre(); break;
+      case 'trk-reset': { const t = a.current(); if (t?.sip) { t.sip.user = {}; a.saveSip(t); this.commit(); } break; }
       case 'analyze-all': a.analyzeAll(); a.toast('Analyse de la bibliothèque lancée'); break;
       case 'dev-save': {
         const name = prompt('Nom de l’appareil (ex. AirPods Pro de Sam)')?.trim(); if (!name) break;
@@ -293,6 +353,12 @@ export class SoundStudio {
     if (d.mgenre !== undefined && commit) { S.genre = el.value; this.commit(); return; }
     if (d.mceil !== undefined) { S.ceiling = Number(el.value); if (out) out.textContent = `${S.ceiling} dBTP`; if (commit) this.commit(false); return; }
     if (d.mamt) { const v = Number(el.value); if (out) out.textContent = `${v} %`; S.mods[d.mamt] = { ...S.mods[d.mamt], amt: v / 100 }; if (commit) this.commit(false); return; }
+    if (d.strim !== undefined) {
+      const t = this.api.current(); if (!t) return;
+      const v = Number(el.value); if (out) out.textContent = `${v > 0 ? '+' : ''}${v} dB`;
+      t.sip = t.sip || {}; t.sip.user = t.sip.user || {}; t.sip.user.eq = t.sip.user.eq || [0, 0, 0, 0]; t.sip.user.eq[+d.strim] = v;
+      this.api.mastering.update(); if (commit) this.api.saveSip(t); return;
+    }
     if (d.mceq !== undefined) { const v = Number(el.value); if (out) out.textContent = `${v} dB`; S.custom.eq[+d.mceq] = v; if (commit) this.commit(false); }
   }
 
