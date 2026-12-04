@@ -1306,7 +1306,7 @@ function applyVisualPrefs() {
 
 /* ---------- SIMBA LAB ---------- */
 
-const labView = new ExperienceView($('screen-lab'), {
+const labView = new ExperienceView($('screen-lab') || document.createElement('section'), {
   getTracks: () => state.tracks,
   close: back,
   toast,
@@ -1404,6 +1404,7 @@ $('splash')?.addEventListener('click', hideSplash); // toucher pour passer
   state.queue = (saved.queue || []).filter(byId);
   renderModes();
   renderHome();
+  window.__simbaReady = true; // démarrage réussi : le filet de sécurité n'est plus nécessaire
 
   if (saved.lastId && byId(saved.lastId)) {
     if (prefs.resume && saved.lastTime > 0) {
@@ -1422,7 +1423,17 @@ $('splash')?.addEventListener('click', hideSplash); // toucher pour passer
   setTimeout(hideSplash, Math.max(0, minSplash - (performance.now() - t0)));
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Quand une nouvelle version prend le relais, on recharge une fois : tous les fichiers
+    // viennent alors de la même version (évite les mélanges ancienne / nouvelle version).
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      // Pas de rechargement en pleine lecture : il se fera au prochain lancement
+      if (audio.paused) location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update?.()).catch(() => {});
   }
 
   // Titres importés avant la lecture des métadonnées : on complète en arrière-plan
