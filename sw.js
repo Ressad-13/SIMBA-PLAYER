@@ -1,8 +1,12 @@
-// Service worker : met l'interface en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v3';
+// Service worker : met l'application en cache pour un fonctionnement hors ligne.
+const CACHE = 'simba-v4';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/studio.js', 'js/stats.js', 'js/settings.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/logo.svg',
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css',
+  'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/stats.js',
+  'js/settings.js', 'js/sound.js', 'js/icons.js', 'js/util.js',
+  'icons/icon.svg', 'icons/logo.svg',
+  'assets/cover-moon.jpg', 'assets/cover-blue.jpg', 'assets/cover-violet.jpg', 'assets/cover-fire.jpg',
+  'assets/brain.jpg', 'assets/splash-lake.jpg',
 ];
 
 self.addEventListener('install', (e) => {
@@ -27,6 +31,6 @@ self.addEventListener('fetch', (e) => {
         caches.open(CACHE).then((c) => c.put(e.request, copy));
         return res;
       })
-      .catch(() => caches.match(e.request)),
+      .catch(() => caches.match(e.request, { ignoreSearch: true })),
   );
 });

@@ -20,6 +20,19 @@ export function flush() {
   try { localStorage.setItem(KEY, JSON.stringify(data)); dirty = false; } catch { /* stockage plein */ }
 }
 
+/** Identifiants des titres les plus écoutés sur `days` jours (pour le mix et la playlist « Plus écoutés »). */
+export function topTrackIds(days = 60, limit = 50) {
+  data = load();
+  const since = new Date(); since.setDate(since.getDate() - days);
+  const sinceKey = dayKey(since);
+  const m = new Map();
+  for (const [k, day] of Object.entries(data.days)) {
+    if (k < sinceKey) continue;
+    for (const [id, e] of Object.entries(day)) m.set(id, (m.get(id) || 0) + e.s);
+  }
+  return [...m.entries()].filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id, s]) => ({ id, s }));
+}
+
 export function clearStats() {
   data = { days: {} };
   dirty = true;
@@ -85,188 +98,122 @@ export class Tracker {
 
 /* ---------- Agrégation ---------- */
 
-const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-const DAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-
-function buckets(period, offset = 0) {
-  const out = [];
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
-  if (period === '12m') {
-    for (let i = 11 + offset * 12; i >= offset * 12; i--) {
-      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-      const prefix = d.toLocaleDateString('sv').slice(0, 7);
-      out.push({
-        match: (k) => k.startsWith(prefix),
-        short: MONTHS[d.getMonth()][0].toUpperCase(),
-        long: `${MONTHS[d.getMonth()]} ${d.getFullYear()}`,
-      });
-    }
-  } else {
-    const n = period === '30j' ? 30 : 7;
-    for (let i = n - 1 + offset * n; i >= offset * n; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const key = dayKey(d);
-      out.push({
-        match: (k) => k === key,
-        short: n === 7 ? DAYS[d.getDay()][0].toUpperCase() : String(d.getDate()),
-        long: `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`,
-      });
-    }
+function range(period, offset = 0) {
+  const keys = new Set();
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const n = period === '7j' ? 7 : period === '30j' ? 30 : 365;
+  for (let i = n * offset; i < n * (offset + 1); i++) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    keys.add(dayKey(d));
   }
-  return out;
+  return { keys, n };
 }
 
 function aggregate(period, offset = 0) {
-  const bs = buckets(period, offset).map((b) => ({ ...b, s: 0 }));
+  const { keys, n } = range(period, offset);
   const tracks = new Map();
-  let total = 0, plays = 0, activeDays = 0;
+  let total = 0, activeDays = 0;
   for (const [key, day] of Object.entries(data.days)) {
-    const b = bs.find((x) => x.match(key));
-    if (!b) continue;
+    if (!keys.has(key)) continue;
     let daySec = 0;
     for (const [id, e] of Object.entries(day)) {
-      b.s += e.s;
-      daySec += e.s;
-      total += e.s;
-      plays += e.p;
+      daySec += e.s; total += e.s;
       const agg = tracks.get(id) || { id, t: e.t, a: e.a, s: 0, p: 0 };
       agg.s += e.s; agg.p += e.p; agg.t = e.t; agg.a = e.a;
       tracks.set(id, agg);
     }
-    if (daySec >= 1) activeDays++;
+    if (daySec >= 60) activeDays++;
   }
   const artists = new Map();
   for (const t of tracks.values()) {
-    const a = artists.get(t.a) || { a: t.a, s: 0, p: 0 };
-    a.s += t.s; a.p += t.p;
+    const a = artists.get(t.a) || { a: t.a, s: 0, top: t };
+    a.s += t.s;
+    if (t.s > a.top.s) a.top = t;
     artists.set(t.a, a);
   }
   return {
-    buckets: bs, total, plays, activeDays,
-    distinct: [...tracks.values()].filter((t) => t.s >= 1).length,
-    topTracks: [...tracks.values()].filter((t) => t.s >= 1).sort((x, y) => y.s - x.s).slice(0, 5),
-    topArtists: [...artists.values()].filter((a) => a.s >= 1).sort((x, y) => y.s - x.s).slice(0, 5),
+    total, activeDays, n,
+    topTracks: [...tracks.values()].filter((t) => t.s >= 1).sort((x, y) => y.s - x.s).slice(0, 3),
+    topArtists: [...artists.values()].filter((a) => a.s >= 1).sort((x, y) => y.s - x.s).slice(0, 3),
   };
 }
 
-/* ---------- Rendu ---------- */
+/* ---------- Écran ---------- */
 
-export function formatDuration(sec) {
-  sec = Math.round(sec);
-  if (sec < 60) return `${sec} s`;
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}min`;
-}
-
-const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const initial = (s = '') => (s.match(/[\p{L}\p{N}]/u)?.[0] || '♪').toUpperCase();
-const PERIOD_LABEL = { '7j': '7 derniers jours', '30j': '30 derniers jours', '12m': '12 derniers mois' };
+import { esc, fmtDur } from './util.js';
+import { I } from './icons.js';
 
 export class StatsView {
-  constructor(root) {
+  /** @param {HTMLElement} root  @param {{ artFor: (id: string) => string, back: () => void, search: () => void, play: (id: string) => void }} api */
+  constructor(root, api) {
     this.root = root;
+    this.api = api;
     this.period = '7j';
     root.addEventListener('click', (e) => {
       const p = e.target.closest('[data-period]');
-      if (p) { this.period = p.dataset.period; this.render(); }
+      if (p) { this.period = p.dataset.period; this.render(); return; }
+      if (e.target.closest('[data-back]')) api.back();
+      if (e.target.closest('[data-search]')) api.search();
+      const t = e.target.closest('[data-play]');
+      if (t) api.play(t.dataset.play);
     });
   }
 
   render() {
     flush();
-    data = load(); // relit le stockage (autre onglet, effacement…)
+    data = load();
     const cur = aggregate(this.period);
     const prev = aggregate(this.period, 1);
     const change = prev.total >= 60 ? Math.round(((cur.total - prev.total) / prev.total) * 100) : null;
-    const nDays = this.period === '7j' ? 7 : this.period === '30j' ? 30 : 365;
-    const max = Math.max(...cur.buckets.map((b) => b.s), 1);
-    const labelEvery = this.period === '30j' ? 5 : 1;
+    const ratio = cur.n ? cur.activeDays / cur.n : 0;
+    const R = 38, C = 2 * Math.PI * R;
 
-    const trendHtml = change == null ? `<span class="trend flat">${PERIOD_LABEL[this.period]}</span>`
-      : `<span class="trend ${change >= 0 ? 'up' : 'down'}">${change >= 0 ? '↑' : '↓'} ${change >= 0 ? '+' : ''}${change}% <em>vs période précédente</em></span>`;
-
-    const rankList = (items, kind) => items.length ? items.map((x, i) => {
-      const name = kind === 'artist' ? x.a : x.t;
-      const sub = kind === 'artist' ? `${x.p} écoute${x.p > 1 ? 's' : ''}` : `${esc(x.a)} · ${x.p} écoute${x.p > 1 ? 's' : ''}`;
-      return `
-        <li class="rank-row">
-          <span class="rank-n">${i + 1}</span>
-          <span class="rank-art${kind === 'artist' ? ' round' : ''}">${esc(initial(name))}</span>
-          <span class="rank-meta"><strong>${esc(name)}</strong><span>${kind === 'artist' ? sub : sub}</span>
-            <i class="rank-bar" style="--w:${(x.s / items[0].s) * 100}%"></i></span>
-          <span class="rank-time">${formatDuration(x.s)}</span>
-        </li>`;
-    }).join('') : '<li class="rank-empty">Rien pour cette période</li>';
+    const row = (i, img, name, time, round, playId) => `
+      <li class="st-row"${playId ? ` data-play="${esc(playId)}" role="button"` : ''}>
+        <span class="st-rank">${i + 1}</span>
+        <img class="st-img${round ? ' round' : ''}" src="${img}" alt="">
+        <span class="st-name">${esc(name)}</span>
+        <span class="st-time">${time}</span>
+      </li>`;
 
     this.root.innerHTML = `
-      <div class="view-head">
-        <p class="eyebrow">TON ACTIVITÉ</p>
-        <h2>Mes statistiques</h2>
-      </div>
+      <header class="bar-head">
+        <button class="circle-btn" data-back aria-label="Retour">${I.back}</button>
+        <h1>Mes Statistiques</h1>
+        <button class="circle-btn" data-search aria-label="Rechercher">${I.search}</button>
+      </header>
 
-      <div class="segmented" role="tablist">
+      <div class="seg3" role="tablist">
         ${['7j', '30j', '12m'].map((p) => `<button role="tab" aria-selected="${p === this.period}" class="${p === this.period ? 'on' : ''}" data-period="${p}">${p}</button>`).join('')}
       </div>
 
-      <section class="glass stat-hero">
-        <p class="stat-label">Temps d'écoute</p>
-        <p class="stat-big">${formatDuration(cur.total)}</p>
-        ${trendHtml}
-
-        <div class="chart" aria-label="Temps d'écoute par ${this.period === '12m' ? 'mois' : 'jour'}">
-          <p class="chart-readout" aria-live="polite"><span>${PERIOD_LABEL[this.period]}</span><b>${formatDuration(cur.total)}</b></p>
-          <div class="chart-plot">
-            <span class="chart-max">${formatDuration(max)}</span>
-            <div class="bars bars-${cur.buckets.length}">
-              ${cur.buckets.map((b, i) => `
-                <button class="bar-col" data-long="${esc(b.long)}" data-val="${formatDuration(b.s)}"
-                  aria-label="${esc(b.long)} : ${formatDuration(b.s)}">
-                  <span class="bar" style="height:${b.s ? Math.max((b.s / max) * 100, 3) : 0}%"></span>
-                </button>`).join('')}
-            </div>
-          </div>
-          <div class="bar-labels bars-${cur.buckets.length}">
-            ${cur.buckets.map((b, i) => `<span>${i % labelEvery === 0 || i === cur.buckets.length - 1 ? esc(b.short) : ''}</span>`).join('')}
-          </div>
+      <section class="card st-hero">
+        <div>
+          <p class="st-label">Temps d'écoute</p>
+          <p class="st-big">${fmtDur(cur.total)}</p>
+          ${change == null ? '<p class="st-trend flat">Commence à écouter pour suivre ton évolution</p>'
+            : `<p class="st-trend ${change >= 0 ? 'up' : 'down'}">${change >= 0 ? '↑' : '↓'} ${change >= 0 ? '+' : ''}${change}%</p>`}
         </div>
+        <svg class="st-ring" viewBox="0 0 100 100" role="img" aria-label="${cur.activeDays} jour(s) d'écoute sur ${cur.n}">
+          <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style="stop-color:var(--cyan)"/><stop offset="1" style="stop-color:var(--violet)"/>
+          </linearGradient></defs>
+          <circle cx="50" cy="50" r="${R}" class="ring-bg"/>
+          <circle cx="50" cy="50" r="${R}" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(ratio, cur.total ? 0.04 : 0))}"/>
+        </svg>
       </section>
 
-      <div class="tiles">
-        <div class="glass tile"><b>${cur.plays}</b><span>écoutes</span></div>
-        <div class="glass tile"><b>${cur.distinct}</b><span>titres différents</span></div>
-        <div class="glass tile"><b>${formatDuration(cur.total / nDays)}</b><span>par jour en moyenne</span></div>
-      </div>
+      <h2 class="st-title">Top Artistes</h2>
+      <ol class="card st-list">
+        ${cur.topArtists.length ? cur.topArtists.map((a, i) => row(i, this.api.artFor(a.top.id, a.a), a.a, fmtDur(a.s), true)).join('')
+          : '<li class="st-empty">Aucune écoute sur cette période</li>'}
+      </ol>
 
-      ${cur.total < 1 ? `
-        <div class="empty stats-empty">
-          <div class="empty-icon">▮▮▮</div>
-          <h3>Pas encore de statistiques</h3>
-          <p>Écoute ta musique : ton temps d'écoute, tes artistes et tes titres préférés apparaîtront ici.</p>
-        </div>` : `
-        <h3 class="list-title">Top artistes</h3>
-        <ol class="glass rank">${rankList(cur.topArtists, 'artist')}</ol>
-        <h3 class="list-title">Top titres</h3>
-        <ol class="glass rank">${rankList(cur.topTracks, 'track')}</ol>`}
+      <h2 class="st-title">Top Titres</h2>
+      <ol class="card st-list">
+        ${cur.topTracks.length ? cur.topTracks.map((t, i) => row(i, this.api.artFor(t.id, t.a), t.t, fmtDur(t.s), false, t.id)).join('')
+          : '<li class="st-empty">Aucune écoute sur cette période</li>'}
+      </ol>
     `;
-
-    // Survol / toucher d'une barre : la valeur s'affiche dans la ligne de lecture.
-    const readout = this.root.querySelector('.chart-readout');
-    const reset = () => { readout.innerHTML = `<span>${PERIOD_LABEL[this.period]}</span><b>${formatDuration(cur.total)}</b>`; };
-    const show = (col) => {
-      this.root.querySelectorAll('.bar-col.hover').forEach((c) => c.classList.remove('hover'));
-      col.classList.add('hover');
-      readout.innerHTML = `<span>${col.dataset.long}</span><b>${col.dataset.val}</b>`;
-    };
-    this.root.querySelectorAll('.bar-col').forEach((col) => {
-      col.addEventListener('pointerenter', () => show(col));
-      col.addEventListener('focus', () => show(col));
-      col.addEventListener('click', () => show(col));
-    });
-    this.root.querySelector('.chart-plot').addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse') { this.root.querySelectorAll('.bar-col.hover').forEach((c) => c.classList.remove('hover')); reset(); }
-    });
   }
 }
