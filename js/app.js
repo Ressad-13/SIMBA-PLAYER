@@ -5,11 +5,12 @@ import { Visualizer, setVisualContext } from './visualizer.js';
 import { FrameLoop, AudioFeatures } from './features.js';
 import { SceneRenderer, AmbientDriver, SCENE_MODES } from './scene.js';
 import { Tracker, StatsView, topTrackIds } from './stats.js';
-import { prefs, applyPrefs, SettingsView } from './settings.js';
+import { prefs, applyPrefs, SettingsView, THEMES } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
 import { parseLyrics, lineAt, matchLyricsFile } from './lyrics.js';
 import { openRecap } from './recap.js';
+import { ExperienceView } from './lab.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
@@ -192,6 +193,7 @@ function push(id) {
 }
 function hidePush(id) {
   const el = $(id);
+  if (id === 'screen-lab') labView.hide(); // arrête l'animation du LAB
   el.classList.remove('in');
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 320 : 0);
 }
@@ -1301,6 +1303,28 @@ function applyVisualPrefs() {
   if (scene.mode !== prefs.scene) scene.setMode(prefs.scene);
   if (overlayStack.includes('player')) { stopPlayerFx(); startPlayerFx(); }
 }
+
+/* ---------- SIMBA LAB ---------- */
+
+const labView = new ExperienceView($('screen-lab'), {
+  getTracks: () => state.tracks,
+  close: back,
+  toast,
+  playFrom,
+  getSpectrum: () => engine.spectrum(),
+  isLive: () => engine.active && engine.ctx.state === 'running' && !audio.paused && !audio.native,
+  nextTheme: () => {
+    const ids = Object.keys(THEMES);
+    const nextId = ids[(ids.indexOf(prefs.theme) + 1) % ids.length];
+    settingsView.setPref('theme', nextId);
+    return THEMES[nextId].name;
+  },
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-open-lab]')) return;
+  labView.show();
+  push('screen-lab');
+});
 
 views.intelligence = new IntelligenceView($('intelligence'), {
   engine, detector, toast, openOverlay,
