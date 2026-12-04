@@ -268,7 +268,8 @@ export class Engine {
     if (!this.ctx) return;
     const M = sound.master;
     // Profil ORIGINAL : signal strictement non traité (toute la chaîne neutre)
-    const simOriginal = (M.sim || 'auto') === 'original' || (M.sim === 'manual' && M.profile === 'original');
+    // (MANUAL : le préréglage peut être enregistré pour le morceau en cours → this.manualProfile, fourni par le lecteur)
+    const simOriginal = (M.sim || 'auto') === 'original' || (M.sim === 'manual' && (this.manualProfile?.() ?? M.profile) === 'original');
     const pure = sound.mode === 'pure' || (M.on && simOriginal);
     const mastering = !!this.masterReady && M.on && !simOriginal;
     const eq = !pure && sound.eqOn !== false;

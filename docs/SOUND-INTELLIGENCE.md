@@ -1,4 +1,4 @@
-# SIMBA SOUND INTELLIGENCE — optimisation morceau par morceau (v26)
+# SIMBA SOUND INTELLIGENCE — optimisation morceau par morceau (v26, contrôle qualité v27)
 
 Intégré au moteur existant (une source, un AudioContext, la chaîne SIMBA MASTERING ENGINE + Genre IQ).
 Aucune refonte, aucune fonction retirée.
@@ -66,3 +66,101 @@ paramètres appliqués, réglages utilisateur du morceau, comparaison original /
 Écran verrouillé : iOS suspend Web Audio, le lecteur natif joue sans traitement. Les sections sont une estimation.
 Rien ne restaure une information perdue (compression avec pertes, écrêtage). **Non validé sur iPhone.**
 Version native future : `AVAudioEngine` (traitement conservé écran verrouillé).
+
+---
+
+# v27 — contrôle qualité réel, profils complets, MANUAL par morceau
+
+## Architecture (aucun double signal)
+`js/sound-intelligence.js` (classe `SimbaSoundIntelligence`) est un **contrôleur** : il ne crée aucun nœud audio et ne se
+connecte jamais à la sortie. Il pilote la chaîne existante (une source MediaElement, un AudioContext, SIMBA MASTERING
+ENGINE entre `masterIn` et `masterOut`). Changer de mode modifie des paramètres, jamais le graphe.
+Vérifié : en ORIGINAL, sortie − entrée = 0,00 dB, y compris après 8 changements de mode rapides (un signal doublé
+donnerait environ +6 dB).
+
+API : `setMode('ORIGINAL'|'AUTO'|'HYBRID'|'MANUAL')`, `setTrack(t)`, `analyze()`, `getRecommendations()`,
+`setManualEQ({low, lowmid, presence, air})`, `resetEQ()`, `saveManualForTrack()`, `clearManualForTrack()`,
+`runQualityCheck(t)`, `saveProfile(t)`, `getSavedProfile(id)`, `getAllProfiles()`, `getStatus()`, `destroy()`.
+
+## Contrôle qualité (AUTO / HYBRID)
+À la première écoute d'un morceau (quelques secondes après le début, si rien d'autre ne calcule), un **extrait de 20 s**
+(passage le plus fort d'après les sections) est rendu hors ligne **à travers la vraie chaîne** (filtres natifs +
+processeur), à 22 kHz :
+1. original, puis traitement décidé ;
+2. chaque traitement actif **retiré à son tour** pour mesurer son effet réel :
+   - EQ corrective, graves, clarté vocale : conservées seulement si elles **rapprochent réellement de la cible tonale**
+     (gain ≥ 0,1 dB d'écart moyen) sans réduire la dynamique de plus de 1 dB ;
+   - EQ dynamique, de-esser : conservés s'ils ne dégradent rien de mesurable ;
+   - image / compatibilité mono : conservée seulement si la perte en mono diminue réellement ;
+3. **loudness** : si le limiteur réduit de plus de 1 dB plus de 1 % du temps, ou de plus de 3 dB, ou si la dynamique
+   baisse de plus de 1,5 dB, le gain est réduit par paliers et **plafonné** pour ce morceau ;
+4. vérification finale contre l'original ; si l'ensemble des corrections tonales éloigne de la cible, elles sont retirées
+   (« équilibre d'origine conservé »).
+
+Mesures, toutes indépendantes du volume : écart à la cible tonale (6 bandes, décalage moyen retiré, tolérance 1,5 dB),
+PLR, LRA, perte en mono, crête vraie, activité du limiteur, écrêtage ajouté. Verdict affiché : « Amélioration mesurée »
+seulement au-delà de 0,25 dB d'écart tonal (ou 0,5 dB de perte mono) en moins ; sinon « Aucune dégradation mesurée ».
+Ce sont des mesures objectives : elles ne prouvent pas qu'un son « plaît » ; le bouton A/B à niveau égal reste la référence
+d'écoute. Les traitements **choisis par l'utilisateur** (HYBRID) ne sont jamais retirés.
+Le contrôle est refait si le fichier ou les réglages changent (cible, plafond, profil Genre IQ, réglages du morceau) ;
+sinon il est réutilisé, y compris après redémarrage de l'app.
+
+**Contrôle en écoute** : pendant la lecture, si le limiteur réduit de plus de 1 dB plus de 3 % du temps sur 20 s, le gain
+du morceau baisse de 1 dB (jusqu'à −4 dB), avec l'historique affiché.
+
+## Profil du morceau (`track.sip`, v2)
+Identifiant, empreinte rapide (taille | durée | nom) et **empreinte du contenu SHA-256** (début et fin du fichier),
+date de la dernière analyse, analyse, paramètres DSP appliqués (mode, traitements, EQ, gain, plafond), contrôle qualité,
+contrôle en écoute, comparaison original / optimisé, **réglages manuels** (HYBRID : modules et EQ ; MANUAL : préréglage,
+modules, EQ CUSTOM, corrections, genre). Si le fichier change, les mesures sont refaites ; **les réglages de
+l'utilisateur sont conservés**.
+
+## MANUAL par morceau
+« Enregistrer pour ce morceau » : les réglages MANUAL actuels deviennent propres au morceau ; ensuite, les modifications
+faites dans le Studio pendant sa lecture ne concernent que lui (les réglages globaux restent intacts). Cible de loudness,
+plafond True Peak et mode léger restent communs. « Revenir aux réglages globaux » demande confirmation.
+
+## Défauts trouvés et corrigés pendant les tests v27
+- Rendus du contrôle sans aucune mesure : en rendu hors ligne, le message de remise à zéro arrivait après la fin du
+  rendu et effaçait les mesures → plus envoyé (le gain initial est transmis à la création du processeur).
+- Mesure tonale relative aux seuls médiums : une coupe de présence qui touche un peu les médiums décalait toutes les
+  bandes → décalage moyen des 6 bandes retiré.
+- **Défaut hérité de v26** : une mesure en direct de la première seconde (intro calme, −38,9 LUFS) l'emportait quelques
+  secondes sur l'analyse du fichier (−20,3 LUFS) → gain visé de +18 dB. L'analyse du fichier fait désormais foi ; la crête
+  mesurée sur une écoute partielle n'est retenue que si elle atteint celle de l'analyse ; avant toute analyse, le gain
+  montant est limité à +6 dB.
+- « Amélioration » annoncée dès 0,1 dB → seuil relevé à 0,25 dB.
+
+## Validation (Chromium de bureau, 13 fichiers : MP3, AAC/M4A, FLAC, WAV 44,1 et 48 kHz)
+| Fichier | Résultat du contrôle |
+|---|---|
+| Bas-médiums chargés | clarté vocale conservée : écart 1,16 → 0,34 dB ; EQ générale retirée (sans bénéfice) |
+| Aigus agressifs | EQ dynamique + de-esser + EQ : écart 1,35 → 0,57 dB, dynamique conservée |
+| Hors phase (corrélation −0,6) | image resserrée conservée : perte en mono 17 → 3,3 dB |
+| Graves très lourds | correction des graves conservée : écart 5,38 → 4,92 dB |
+| Voix (podcast) | clarté vocale conservée : écart 4,38 → 3,83 dB |
+| Sans graves (coupés sous 200 Hz) | renfort des graves **retiré** : aucun bénéfice mesuré (rien à restaurer) |
+| Déjà masterisé, Hi-Res, MP3 64k | « aucune dégradation mesurée » : corrections minimes, pas d'amélioration annoncée |
+| Écrêté, trop compressé | aucun gain montant, dynamique non réduite |
+| Chanson très dynamique | gain limité par la crête ; limiteur jamais au-delà de 1 dB |
+| Tous | crête vraie traitée ≤ plafond, 5 à 9 rendus, 1,8 à 3,4 s de calcul (bureau) |
+Tests fonctionnels : QC automatique à la lecture, réutilisation après rechargement, HYBRID respecté, MANUAL par morceau
+(globaux intacts), empreinte (fichier modifié → analyse refaite, réglages conservés), contrôle en écoute, boutons du Studio.
+Non-régression : arrière-plan, reprise, crossfade, Bluetooth, vidéo, Genre IQ, mastering v24, sections v26.
+
+## Limites v27
+- **Non validé sur iPhone** : durée du contrôle (estimée 2 à 4 fois plus longue), absence de coupure pendant le calcul,
+  écouteurs Bluetooth, consommation. Le contrôle ne tourne pas écran verrouillé (lecteur natif, aucun traitement).
+- L'extrait est analysé à 22 kHz (aigus au-delà de 11 kHz non évalués ; crête vraie indicative — le limiteur en direct, à la
+  fréquence native, reste la référence).
+- 6 bandes et quelques indicateurs : c'est une **validation partielle** de la qualité, pas une écoute. Distorsion
+  harmonique, artefacts de compression et timbre ne sont pas mesurés.
+- MP3 de plus de 12 Mo : seul le début du fichier est décodé (comme l'analyse).
+
+## Test sur iPhone (à faire)
+1. Ouvrir SIMBA, lancer un morceau non analysé, ouvrir Paramètres › SIMBA Sound Studio : « Analyse du morceau : analysé »
+   puis « Contrôle qualité : en cours… » puis « vérifié ». Noter la durée et toute coupure du son.
+2. Comparer avec le bouton « Écouter l'original » (A/B à niveau égal).
+3. Changer de mode plusieurs fois pendant la lecture : aucun saut de volume, aucun doublement.
+4. MANUAL : « Enregistrer pour ce morceau », changer de préréglage, passer à un autre morceau : il garde les réglages globaux.
+5. Écouteurs Bluetooth, écran verrouillé puis retour : la lecture continue, le Studio indique de nouveau « Signal traité ».

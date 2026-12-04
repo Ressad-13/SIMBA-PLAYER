@@ -3,10 +3,11 @@
 // l'état « traité » n'est affiché que si le signal traverse réellement la chaîne.
 
 import { sound, saveSound, HP_PROFILES } from './audio.js';
-import { MASTER_PROFILES, GENRES, TARGETS, MODULES, SIM_MODES, SMART_MODULES, simMode, effProfile, renderMastered, benchmark } from './mastering.js';
+import { MASTER_PROFILES, GENRES, TARGETS, MODULES, SIM_MODES, SMART_MODULES, MANUAL_KEYS, simMode, effProfile, manualOf, validQc, renderMastered, benchmark } from './mastering.js';
 import { esc } from './util.js';
 import { I } from './icons.js';
 
+const r1s = (x) => Math.round(x * 10) / 10;
 const f1 = (v, unit = '') => (v == null || !Number.isFinite(v) || v <= -69.9 ? '—' : `${v > 0 && unit !== ' LUFS' ? '+' : ''}${v.toFixed(1)}${unit}`);
 
 export class SoundStudio {
@@ -22,7 +23,15 @@ export class SoundStudio {
     root.addEventListener('change', (e) => this.input(e, true));
   }
 
-  get S() { return sound.master; }
+  /** Réglages édités : globaux, ou en MANUAL ceux enregistrés pour le morceau en cours (sans toucher aux globaux). */
+  get S() {
+    const o = manualOf(this.api.current());
+    if (!o) return sound.master;
+    return new Proxy(sound.master, {
+      get: (m, k) => (MANUAL_KEYS.includes(k) && o[k] != null ? o[k] : m[k]),
+      set: (m, k, v) => { if (MANUAL_KEYS.includes(k)) o[k] = v; else m[k] = v; return true; },
+    });
+  }
 
   open() { this.render(); this.start(); }
   close() { cancelAnimationFrame(this.raf); this.raf = 0; }
@@ -61,7 +70,9 @@ export class SoundStudio {
       <h3 class="sub-title">SIMBA SOUND INTELLIGENCE · mode</h3>
       <div class="gq-modes sim-modes">${Object.entries(SIM_MODES).map(([k, mo]) => `<button role="radio" aria-checked="${simMode() === k}" class="${simMode() === k ? 'on' : ''}" data-msim="${k}">${mo.name}</button>`).join('')}</div>
       <p class="note small gq-modenote">${SIM_MODES[simMode()].sub}</p>
-      ${simMode() === 'auto' || simMode() === 'hybrid' ? this.smartPanel(t, st) : ''}
+      ${this.siStatus(t)}
+      ${simMode() === 'auto' || simMode() === 'hybrid' ? this.smartPanel(t, st) + this.qcPanel(t) : ''}
+      ${simMode() === 'manual' ? this.manualTrackPanel(t) : ''}
       ${simMode() === 'manual' ? `<h3 class="sub-title">Préréglage de départ (MANUAL)</h3>
       <div class="ms-profiles">${Object.entries(MASTER_PROFILES).filter(([k]) => k !== 'original').map(([k, p]) => `
         <button class="ms-prof${effProfile() === k ? ' on' : ''}" data-mprof="${k}"><b>${p.name}</b><small>${p.sub}</small></button>`).join('')}</div>` : ''}
@@ -170,7 +181,7 @@ export class SoundStudio {
     const row = ([k, label, kind]) => {
       const d = mods[k]; if (!d) return '';
       const u = user[k]?.on;
-      return `<div class="sm-row${d.on ? ' on' : ''}"><div class="sm-h"><i class="sm-dot"></i><b>${label}</b><em class="sm-kind ${kind}">${kinds[kind]}</em></div>
+      return `<div class="sm-row${d.on ? ' on' : ''}"><div class="sm-h"><i class="sm-dot"></i><b>${label}</b><em class="sm-kind ${kind}">${kinds[kind]}</em>${d.qc ? '<em class="sm-kind qc">contrôle qualité</em>' : ''}</div>
         <p>${esc(d.why)}</p>
         ${hybrid ? `<div class="seg-mini wide sm-ctl">${[['auto', 'IA'], ['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button data-strk="${k}" data-v="${v}" class="${(u == null ? 'auto' : u ? 'on' : 'off') === v ? 'on' : ''}">${l}</button>`).join('')}<span>pour ce morceau</span></div>` : ''}</div>`;
     };
@@ -185,6 +196,63 @@ export class SoundStudio {
         <button class="outline-btn wide" data-mact="trk-reset">Revenir aux recommandations pour ce morceau</button></section>` : ''}`;
   }
 
+  /** État de SIMBA SOUND INTELLIGENCE : mode, analyse, contrôle qualité, traitements actifs. */
+  siStatus(t) {
+    const si = this.api.si; if (!si) return '';
+    const s = si.getStatus();
+    return `<section class="card pad si-status">
+      <div class="kv"><span>Mode actif</span><b>${esc(s.modeName || '')}${s.manualForTrack ? ' · réglages de ce morceau' : ''}</b></div>
+      <div class="kv"><span>Analyse du morceau</span><b>${esc(s.analysis)}</b></div>
+      ${simMode() === 'auto' || simMode() === 'hybrid' ? `<div class="kv"><span>Contrôle qualité</span><b data-qcstate>${esc(s.qc)}</b></div>` : ''}
+      <div class="kv"><span>Traitements actifs</span><b>${simMode() === 'original' ? 'aucun (signal d’origine)' : s.active.length ? s.active.map((k) => esc(SMART_MODULES.find((x) => x[0] === k)?.[1] || k)).join(', ') : simMode() === 'manual' ? esc(MASTER_PROFILES[effProfile()]?.name || '') : 'aucun (hors volume)'}</b></div>
+    </section>`;
+  }
+
+  /** Contrôle qualité : rendu réel original / traité, effet de chaque traitement, décisions prises. */
+  qcPanel(t) {
+    if (!t) return '';
+    const si = this.api.si, S = sound.master;
+    const qc = validQc(t, si?.gpFor(t));
+    const old = !qc && t.sip?.qc ? t.sip.qc : null;
+    const busy = si?.qcBusy && si.qcFor === t.id;
+    const fmt = (v, u = ' dB') => (v == null ? '—' : `${v}${u}`);
+    const V = { improved: ['ok', 'Amélioration mesurée'], neutral: ['', 'Aucune dégradation mesurée'], worse: ['warn', 'Le traitement n’améliore pas la mesure'] };
+    const row = (l, a, b, u) => `<tr><td>${l}</td><td>${fmt(a, u)}</td><td>${fmt(b, u)}</td></tr>`;
+    const live = t.sip?.qcLive;
+    return `<h3 class="sub-title">Contrôle qualité</h3><section class="card pad qc-panel">
+      <p class="note small">Un extrait de 20 s (passage le plus fort) est rendu à travers la vraie chaîne : original, traité, puis chaque traitement retiré à son tour. Un traitement sans bénéfice mesuré ou qui dégrade est désactivé ; le gain est réduit si le limiteur écrase la dynamique. Mesures objectives : le timbre se juge aussi à l’oreille (A/B).</p>
+      ${busy ? `<p class="ms-h" data-qcstep>${esc(si.qcStep || 'En cours…')}</p>` : ''}
+      ${qc ? `<p class="ms-h ${V[qc.verdict][0]}">${V[qc.verdict][1]}${qc.preserved ? ' · équilibre d’origine conservé' : ''}</p>
+        <table class="ms-table"><tr><th></th><th>Original</th><th>Traité</th></tr>
+          ${row('Écart à la cible tonale', qc.before.tonal, qc.after.tonal)}
+          ${row('Dynamique (PLR)', qc.before.plr, qc.after.plr)}
+          ${row('LRA', qc.before.lra, qc.after.lra, ' LU')}
+          ${row('Perte en mono', qc.before.monoLoss, qc.after.monoLoss)}
+          ${row('Crête vraie', qc.before.tp, qc.after.tp, ' dBTP')}
+          <tr><td>Limiteur (> 1 dB)</td><td>—</td><td>${qc.after.lim ? `${qc.after.lim.pct1} % du temps · max ${qc.after.lim.worst} dB` : '—'}</td></tr>
+        </table>
+        ${Object.keys(qc.modules).length ? `<ul class="ms-list">${Object.entries(qc.modules).map(([k, m]) => `<li><b>${esc(SMART_MODULES.find((x) => x[0] === k)?.[1] || k)}</b> — ${m.verdict === 'kept' ? 'conservé' : m.verdict === 'user' ? 'ton choix' : 'désactivé'} : ${esc(m.why)}</li>`).join('')}</ul>` : '<p class="note small">Aucun traitement correctif à vérifier (hors volume et limiteur).</p>'}
+        ${qc.checks.length ? `<ul class="ms-list warn">${qc.checks.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <p class="note small">Extrait ${qc.excerpt.start} s → ${r1s(qc.excerpt.start + qc.excerpt.len)} s, analyse à ${Math.round(qc.excerpt.rate / 100) / 10} kHz · ${qc.renders} rendus en ${(qc.ms / 1000).toFixed(1)} s · ${new Date(qc.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</p>`
+        : busy ? '' : `<p class="note small">${!t.mx?.bands ? 'Disponible après l’analyse du morceau.' : old ? 'Réglages modifiés depuis le dernier contrôle : il sera refait.' : si?.qcError ? `Échec du dernier contrôle : ${esc(si.qcError)}` : S.qc === false ? 'Contrôle automatique désactivé.' : 'Pas encore contrôlé : il se lance quelques secondes après le début de la lecture.'}</p>`}
+      ${live?.trim && live.fp === t.sip?.qc?.fp ? `<p class="ms-h">Contrôle en écoute : gain ${live.trim} dB</p><ul class="ms-list">${(live.events || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="btn-pair"><button class="outline-btn" data-mact="qc-run" ${t.mx?.bands && !busy ? '' : 'disabled'}>${qc ? 'Refaire le contrôle' : 'Contrôler maintenant'}</button><button class="outline-btn" data-ab ${S.on ? '' : 'disabled'}>${this.api.mastering.abOn ? 'Revenir au traité' : 'Écouter l’original'}</button></div>
+      <label class="sw-row"><span class="sw-text">Contrôle qualité automatique<small>À la première écoute de chaque morceau (quelques secondes de calcul, une seule fois par morceau et par réglage)</small></span><input type="checkbox" class="switch" data-mqc ${S.qc !== false ? 'checked' : ''}></label>
+    </section>`;
+  }
+
+  /** MANUAL : réglages globaux ou propres au morceau (enregistrés dans son profil). */
+  manualTrackPanel(t) {
+    if (!t) return '';
+    const o = t.sip?.user?.manual;
+    return `<section class="card pad">
+      <p class="note small">${o ? `<b>Réglages de ce morceau</b> (enregistrés le ${new Date(o.at || Date.now()).toLocaleDateString('fr-FR')}) : les modifications ci-dessous ne concernent que lui. Cible de loudness, plafond et mode léger restent communs.` : 'Réglages globaux : ils s’appliquent à tous les morceaux sans réglage propre.'}</p>
+      <div class="btn-pair"><button class="outline-btn" data-mact="man-save">${o ? 'Enregistrer à nouveau' : 'Enregistrer pour ce morceau'}</button>${o ? '<button class="outline-btn" data-mact="man-clear">Revenir aux réglages globaux</button>' : ''}</div>
+    </section>`;
+  }
+
+  qcStep(s) { const el = this.root.querySelector('[data-qcstep]'); if (el) el.textContent = s; else this.refresh(); const st = this.root.querySelector('[data-qcstate]'); if (st) st.textContent = `en cours : ${s}`; }
+
   /** Profil sonore propre au morceau : sections, empreinte, comparaison original / optimisé. */
   trackProfile(t) {
     if (!t) return '';
@@ -195,6 +263,12 @@ export class SoundStudio {
       ${sec.length ? `<div class="sec-bar">${sec.map((x) => `<i class="sec-${x.label}${cur === x ? ' cur' : ''}" style="width:${((x.end - x.start) / dur) * 100}%" title="${x.label}"><span>${x.label}</span></i>`).join('')}</div>
         <p class="note small">Sections estimées d’après l’énergie, la voix, les graves et les aigus. ${this.api.mastering.state?.smart ? `Section en cours : <b>${esc(cur?.label || '—')}</b>${this.api.mastering.sectionAdj && (this.api.mastering.sectionAdj.presence || this.api.mastering.sectionAdj.low) ? ' · protection anti-dureté / graves active' : ' · aucune correction de section nécessaire'}.` : ''} Le volume n’est jamais modifié section par section : la dynamique du morceau est préservée.</p>` : '<p class="note small">Sections : disponibles après l’analyse.</p>'}
       <div class="kv"><span>Empreinte du fichier</span><b class="ua">${esc(sip?.id || '—')}</b></div>
+      <div class="kv"><span>Empreinte du contenu (SHA-256)</span><b class="ua">${esc(sip?.hash || 'calcul à la lecture')}</b></div>
+      <div class="kv"><span>Dernière analyse</span><b>${t.mx?.at ? new Date(t.mx.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—'}${t.mx?.src ? ` · ${esc(t.mx.src)}` : ''}</b></div>
+      ${sip?.changedAt ? `<p class="note small">Le fichier a changé depuis la dernière analyse : mesures refaites, tes réglages pour ce morceau sont conservés.</p>` : ''}
+      ${sip?.params ? `<div class="kv"><span>Paramètres appliqués (${esc(SIM_MODES[sip.params.mode]?.name || sip.params.mode || '')})</span><b>${sip.params.active ? `${sip.params.active.length} traitement${sip.params.active.length > 1 ? 's' : ''}` : esc(MASTER_PROFILES[sip.params.profile]?.name || '')} · gain ${sip.params.gain > 0 ? '+' : ''}${sip.params.gain ?? 0} dB</b></div>
+        ${sip.params.eq ? `<div class="kv"><span>EQ (graves · bas-méd. · présence · aigus)</span><b>${['low', 'lowmid', 'presence', 'air'].map((k) => `${sip.params.eq[k] > 0 ? '+' : ''}${sip.params.eq[k] ?? 0}`).join(' · ')} dB${sip.params.eq.hp ? ` · passe-haut ${sip.params.eq.hp} Hz` : ''}</b></div>` : ''}` : ''}
+      ${sip?.user && (sip.user.mods && Object.keys(sip.user.mods).length || sip.user.eq?.some((x) => x) || sip.user.manual) ? `<div class="kv"><span>Réglages manuels du morceau</span><b>${[sip.user.mods && Object.keys(sip.user.mods).length ? `${Object.keys(sip.user.mods).length} module(s) HYBRID` : '', sip.user.eq?.some((x) => x) ? 'EQ HYBRID' : '', sip.user.manual ? `MANUAL (${esc(MASTER_PROFILES[sip.user.manual.profile]?.name || sip.user.manual.profile)})` : ''].filter(Boolean).join(' · ')}</b></div>` : ''}
       <div class="kv"><span>Style · confiance</span><b>${sip?.genre ? `${esc(sip.genre.fam)} · ${Math.round(sip.genre.conf * 100)} %` : '—'}</b></div>
       ${t.gx && !t.gx.failed ? `<div class="kv"><span>Frappes (grosse caisse · caisse claire)</span><b>${t.gx.kick} · ${t.gx.snare}</b></div><div class="kv"><span>Indice de sibilance</span><b>${Math.round((t.gx.sib || 0) * 100)} %</b></div>` : ''}
       <p class="gq-h">Original / optimisé (mesuré pendant l’écoute)</p>
@@ -308,7 +382,15 @@ export class SoundStudio {
     switch (d.mact) {
       case 'analyze': a.analyzeCurrent(); a.toast('Analyse en cours…'); break;
       case 'genre': a.openGenre(); break;
-      case 'trk-reset': { const t = a.current(); if (t?.sip) { t.sip.user = {}; a.saveSip(t); this.commit(); } break; }
+      case 'trk-reset': { const t = a.current(); if (t?.sip) { const keep = t.sip.user?.manual; t.sip.user = keep ? { manual: keep } : {}; a.saveSip(t); this.commit(); } break; }
+      case 'qc-run': {
+        const t = a.current(); if (!t) break;
+        b.disabled = true;
+        a.si.runQualityCheck(t, { force: true }).then(() => a.toast('Contrôle qualité terminé')).catch((err) => a.toast(`Contrôle impossible : ${err.message}`));
+        this.refresh(); break;
+      }
+      case 'man-save': a.si.saveManualForTrack(); a.toast('Réglages enregistrés pour ce morceau'); this.refresh(); break;
+      case 'man-clear': if (confirm('Supprimer les réglages propres à ce morceau ? Il reprendra les réglages globaux.')) { a.si.clearManualForTrack(); this.refresh(); } break;
       case 'analyze-all': a.analyzeAll(); a.toast('Analyse de la bibliothèque lancée'); break;
       case 'dev-save': {
         const name = prompt('Nom de l’appareil (ex. AirPods Pro de Sam)')?.trim(); if (!name) break;
@@ -350,6 +432,7 @@ export class SoundStudio {
     if (d.mauto !== undefined) { S.auto = el.checked; this.commit(); return; }
     if (d.mpreserve !== undefined) { S.preserve = el.checked; this.commit(); return; }
     if (d.mlight !== undefined) { S.light = el.checked; this.commit(); return; }
+    if (d.mqc !== undefined) { S.qc = el.checked; this.commit(); return; }
     if (d.mgenre !== undefined && commit) { S.genre = el.value; this.commit(); return; }
     if (d.mceil !== undefined) { S.ceiling = Number(el.value); if (out) out.textContent = `${S.ceiling} dBTP`; if (commit) this.commit(false); return; }
     if (d.mamt) { const v = Number(el.value); if (out) out.textContent = `${v} %`; S.mods[d.mamt] = { ...S.mods[d.mamt], amt: v / 100 }; if (commit) this.commit(false); return; }
@@ -366,6 +449,9 @@ export class SoundStudio {
     saveSound();
     this.api.engine.apply();
     this.api.mastering.update();
+    const t = this.api.current();
+    if (t && manualOf(t)) this.api.saveSip(t); // réglages MANUAL du morceau : enregistrés dans son profil
+    this.api.si?.schedule();
     this.api.onChange();
     if (rerender) { const y = this.root.scrollTop; this.render(); this.root.scrollTop = y; }
   }

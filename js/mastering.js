@@ -32,12 +32,24 @@ export const SIM_MODES = {
 };
 /** Mode effectif (les anciens réglages sans mode passent en AUTO). */
 export const simMode = () => sound.master.sim || 'auto';
+
+/* MANUAL : réglages enregistrés pour un morceau précis (préréglage, modules, EQ CUSTOM, corrections, genre).
+   Les réglages globaux (moteur, cible de loudness, plafond, mode léger) restent communs à tous les morceaux. */
+export const MANUAL_KEYS = ['profile', 'mods', 'custom', 'auto', 'genre'];
+let curTrack = () => null;
+/** Le lecteur indique le morceau en cours (pour les réglages MANUAL propres au morceau). */
+export function bindCurrentTrack(fn) { curTrack = fn; }
+export function manualOf(t = curTrack()) { return simMode() === 'manual' && t?.sip?.user?.manual ? t.sip.user.manual : null; }
+/** Réglages effectifs : globaux, remplacés en MANUAL par ceux enregistrés pour le morceau. */
+export function settingsFor(t = curTrack()) { const o = manualOf(t); return o ? { ...sound.master, ...o } : sound.master; }
+
 /** Profil de traitement effectif : ORIGINAL → original, AUTO / HYBRID → décisions par morceau, MANUAL → préréglage choisi. */
-export function effProfile() {
+export function effProfile(t = curTrack()) {
   const m = simMode();
   if (m === 'original') return 'original';
   if (m === 'auto' || m === 'hybrid') return 'smart';
-  return sound.master.profile === 'smart' ? 'custom' : sound.master.profile;
+  const p = settingsFor(t).profile;
+  return p === 'smart' ? 'custom' : p;
 }
 
 /** Profils de genre : points de départ (équilibre tonal visé, dynamique), pas des règles rigides. */
@@ -94,9 +106,19 @@ const r1 = (x) => Math.round(x * 10) / 10;
  * Calcule les paramètres du moteur à partir de la mesure du morceau (ou sans mesure).
  * @returns {{ params, eq: { hp, lp, low, lowmid, presence, air }, decisions: string[], issues: string[], genre }}
  */
+/**
+ * Crête vraie retenue : la mesure en direct (fréquence native, exacte) seulement si elle a déjà atteint la crête
+ * de l'analyse du fichier ; une écoute partielle (intro calme) ne peut que sous-estimer la crête du morceau.
+ */
+function liveTp(m, live) {
+  const a = live?.tp ?? null;
+  if (a != null && (m.peak == null || a >= m.peak)) return a;
+  return m.tp ?? null;
+}
+
 export function adapt(mx, track, live = null, gp = null) {
-  const S = sound.master;
-  const eff = effProfile();
+  const S = settingsFor(track);
+  const eff = effProfile(track);
   if (eff === 'smart') return adaptSmart(mx, track, live, gp);
   const P = MASTER_PROFILES[eff] || MASTER_PROFILES.pure;
   const mods = S.mods || {};
@@ -113,8 +135,8 @@ export function adapt(mx, track, live = null, gp = null) {
   const G = GENRES[gKey] || GENRES.neutral;
   const auto = S.auto !== false;
   const m = mx || {};
-  const lufs = live?.lufs ?? m.lufs ?? null;
-  const tp = live?.tp ?? m.tp ?? null;          // True Peak mesuré en direct (fréquence native)
+  const lufs = m.lufs ?? live?.lufs ?? null; // analyse du fichier prioritaire (voir adaptSmart)
+  const tp = liveTp(m, live);                   // True Peak mesuré en direct (fréquence native), s'il est significatif
   const peak = m.peak ?? null;                  // crête de l'analyse rapide (22 kHz)
   const lra = m.lra ?? null;
 
@@ -231,6 +253,8 @@ export function adapt(mx, track, live = null, gp = null) {
         if (gain > maxUp) { decisions.push(`Gain limité à ${r1(Math.max(0, maxUp))} dB pour préserver la dynamique (crête ${r1(pk)} dB)`); gain = Math.max(0, maxUp); }
       }
       if (S.preserve && lra != null && lra > 14 && gain > 0) gain *= 0.6;
+      // Mesure en direct seulement (morceau pas encore analysé) : une intro calme ferait viser un gain excessif
+      if (m.lufs == null && gain > 6) { gain = 6; decisions.push('Gain montant limité à +6 dB en attendant l’analyse complète du morceau'); }
       gain = r1(clamp(gain, -15, 18));
       if (gain > 12) decisions.push('Fort relèvement du volume : le bruit de fond de l’enregistrement est relevé aussi');
       decisions.push(`Loudness ${r1(lufs)} → ${target} LUFS : gain ${gain > 0 ? '+' : ''}${gain} dB`);
@@ -275,8 +299,43 @@ export const SMART_MODULES = [
   ['sat', 'Saturation douce', 'subjectif'], ['wide', 'Élargissement stéréo', 'subjectif'],
 ];
 
-export function adaptSmart(mx, track, live = null, gp = null) {
+/** Empreinte rapide du fichier (taille | durée | nom) ; l'empreinte du contenu (SHA-256) la complète. */
+export const fpKey = (t) => `${t?.blob?.size || 0}|${Math.round(t?.duration || 0)}|${(t?.name || '').slice(-40)}`;
+
+/**
+ * Configuration dont dépend un contrôle qualité : si elle change (cible, plafond, profil Genre IQ, réglages du morceau),
+ * le contrôle est refait ; les mesures faites avec d'autres réglages ne sont jamais réutilisées.
+ */
+export function qcKey(track, gp) {
   const S = sound.master, hybrid = simMode() === 'hybrid';
+  return [S.target, S.ceiling, S.preserve ? 1 : 0, S.light ? 1 : 0, gp?.prof?.id || gp?.genreKey || '-', sound.giq?.mode || '-',
+    hybrid ? `h${JSON.stringify({ m: track?.sip?.user?.mods || {}, e: track?.sip?.user?.eq || [] })}` : 'a'].join('|');
+}
+
+/** Écart de chaque bande à la cible tonale (référence neutre inclinée par le genre), en dB, relatif aux médiums. */
+export function tonalDev(bands, src, gKey, gp) {
+  const G = GENRES[gKey] || GENRES.neutral;
+  const tilt = { ...G.tilt };
+  if (gp?.prof) { const t = gp.prof.eq10; tilt.sub = (tilt.sub || 0) + t[0] * 0.5; tilt.low = (tilt.low || 0) + t[1] * 0.5; tilt.presence = (tilt.presence || 0) + t[7] * 0.4; tilt.air = (tilt.air || 0) + t[8] * 0.4; }
+  const dev = {};
+  if (Array.isArray(bands) && bands.length === 6) {
+    const R = /22/.test(src || '') ? REF22 : REF;
+    BANDS.forEach((b, i) => { dev[b] = bands[i] - bands[3] - (R[b] - R.mid) - (tilt[b] || 0) + (tilt.mid || 0); });
+  }
+  return dev;
+}
+
+/** Contrôle qualité valable pour ce morceau et ces réglages (sinon null). */
+export function validQc(track, gp) {
+  const q = track?.sip?.qc;
+  return q && q.v === 1 && q.fp === fpKey(track) && q.cfg === qcKey(track, gp) ? q : null;
+}
+
+export function adaptSmart(mx, track, live = null, gp = null, opt = {}) {
+  const S = sound.master, hybrid = simMode() === 'hybrid';
+  // Contrôle qualité : traitements désactivés / gain plafonné après mesure (ignoré pendant le contrôle lui-même)
+  const qc = opt.noQc ? null : validQc(track, gp);
+  const qcLive = opt.noQc ? null : track?.sip?.qcLive?.fp === fpKey(track) && track.sip.qcLive.cfg === qcKey(track, gp) ? track.sip.qcLive : null;
   const gx = track?.gx && !track.gx.failed ? track.gx : null;
   // Réglages utilisateur (HYBRID) : globaux, puis propres au morceau
   const user = hybrid ? { ...(S.mods || {}), ...(track?.sip?.user?.mods || {}) } : {};
@@ -285,14 +344,20 @@ export function adaptSmart(mx, track, live = null, gp = null) {
   const decide = (k, on, why, amount = null) => {
     const u = user[k];
     const forced = u?.on != null;
-    const fin = forced ? u.on : on;
+    const test = opt.force?.[k];                 // contrôle qualité : module retiré pour mesurer son effet
+    // Désactivé par le contrôle qualité (dégradation mesurée ou aucun bénéfice) — sauf choix explicite de l'utilisateur
+    const qcOff = !forced && on && !!qc?.disabled?.[k];
+    const fin = test != null ? test : forced ? u.on : qcOff ? false : on;
     const amt = u?.amt != null ? u.amt : 1;
-    mods[k] = { on: fin, why: forced ? `${why} — ${u.on ? 'activé' : 'désactivé'} par toi` : why, amount: amount != null ? amount * amt : null, forced, kind: SMART_MODULES.find((x) => x[0] === k)[2] };
+    const label = forced ? `${why} — ${u.on ? 'activé' : 'désactivé'} par toi` : qcOff ? `Désactivé par le contrôle qualité : ${qc.disabled[k]}` : why;
+    mods[k] = { on: fin, why: label, amount: amount != null ? amount * amt : null, forced, qc: qcOff, kind: SMART_MODULES.find((x) => x[0] === k)[2] };
     return fin;
   };
   const decisions = [], issues = [];
   const m = mx || {};
-  const lufs = live?.lufs ?? m.lufs ?? null, tp = live?.tp ?? m.tp ?? null, peak = m.peak ?? null, lra = m.lra ?? null;
+  // Loudness : l’analyse du fichier entier fait foi ; la mesure en direct ne sert que si le morceau n’est pas analysé
+  // (sinon une mesure de la première seconde, intro calme, pouvait l’emporter quelques secondes après l’analyse).
+  const lufs = m.lufs ?? live?.lufs ?? null, tp = liveTp(m, live), peak = m.peak ?? null, lra = m.lra ?? null;
   const plr = lufs != null && (tp ?? peak) != null ? (tp ?? peak) - lufs : null;
   const corr = m.corr ?? null, width = m.width ?? null;
   const monoLoss = corr != null ? -10 * Math.log10(Math.max(0.02, (1 + corr) / 2)) : null;
@@ -300,13 +365,7 @@ export function adaptSmart(mx, track, live = null, gp = null) {
   const gKey = (gp ? gp.genreKey : null) || genreOf(track) || 'neutral';
   const G = GENRES[gKey] || GENRES.neutral;
   // Cible tonale : neutre, inclinée par le genre (Genre IQ = référence, pas une couleur imposée)
-  const tilt = { ...G.tilt };
-  if (gp?.prof) { const t = gp.prof.eq10; tilt.sub = (tilt.sub || 0) + t[0] * 0.5; tilt.low = (tilt.low || 0) + t[1] * 0.5; tilt.presence = (tilt.presence || 0) + t[7] * 0.4; tilt.air = (tilt.air || 0) + t[8] * 0.4; }
-  const dev = {};
-  if (Array.isArray(m.bands) && m.bands.length === 6) {
-    const R = /22/.test(m.src || '') ? REF22 : REF;
-    BANDS.forEach((b, i) => { dev[b] = m.bands[i] - m.bands[3] - (R[b] - R.mid) - (tilt[b] || 0) + (tilt.mid || 0); });
-  }
+  const dev = tonalDev(m.bands, m.src, gKey, gp);
   const has = (x) => x != null && !Number.isNaN(x);
   const vocalPresent = gx ? gx.vocal >= 0.35 || gKey === 'voice' : gKey === 'voice';
 
@@ -374,6 +433,11 @@ export function adaptSmart(mx, track, live = null, gp = null) {
       if (gain > 0 && pk != null) { const maxUp = S.ceiling - pk + (S.preserve ? 1 : 2.5); if (gain > maxUp) { decisions.push(`Gain limité à ${r1(Math.max(0, maxUp))} dB : dynamique préservée plutôt que volume`); gain = Math.max(0, maxUp); } }
       if (clips > 2 && gain > 0) { gain = 0; decisions.push('Source écrêtée : pas de gain montant'); }
       if (S.preserve && lra != null && lra > 14 && gain > 0) gain *= 0.6;
+      // Contrôle qualité : au-delà de ce niveau, le limiteur écrasait la dynamique → gain plafonné
+      if (qc?.maxOut != null && lufs + gain > qc.maxOut + 0.05) { gain = qc.maxOut - lufs; decisions.push(`Contrôle qualité : gain plafonné (au-delà de ${r1(qc.maxOut)} LUFS, le limiteur écrasait la dynamique)`); }
+      if (qcLive?.trim) { gain += qcLive.trim; decisions.push(`Contrôle en écoute : ${r1(qcLive.trim)} dB (limiteur trop sollicité pendant la lecture)`); }
+      // Mesure en direct seulement (morceau pas encore analysé) : une intro calme ferait viser un gain excessif
+      if (m.lufs == null && gain > 6) { gain = 6; decisions.push('Gain montant limité à +6 dB en attendant l’analyse complète du morceau'); }
       gain = r1(clamp(gain, -15, 18));
       mods.norm.amount = gain;
     }
@@ -397,7 +461,8 @@ export function adaptSmart(mx, track, live = null, gp = null) {
   const active = Object.entries(mods).filter(([, v]) => v.on);
   decisions.unshift(active.length ? `Actifs : ${active.map(([k]) => SMART_MODULES.find((x) => x[0] === k)[1]).join(', ')}` : 'Aucun traitement utile : le morceau est restitué tel quel (hors volume)');
   if (gp && hybrid) decisions.push(`Genre IQ : ${gp.name} sert de cible tonale${gp.src !== 'auto' ? ' (choisi par toi)' : ''}`);
-  return { params, eq, decisions, issues, genre: gKey, gp: hybrid && gp?.src !== 'auto' ? gp : null, modules: mods, smart: true };
+  if (qc?.preserved) decisions.push('Contrôle qualité : aucune correction tonale n’améliorait la mesure, l’équilibre d’origine est conservé');
+  return { params, eq, decisions, issues, genre: gKey, gp: hybrid && gp?.src !== 'auto' ? gp : null, modules: mods, smart: true, qc, dev };
 }
 
 /* =====================================================================
@@ -480,7 +545,7 @@ export class Mastering {
 
   compute(t = this.api.getTrack()) {
     const S = sound.master;
-    const gp = S.on && effProfile() !== 'original' && !this.genreBypass ? this.api.genreProfile?.(t) || null : null;
+    const gp = S.on && effProfile(t) !== 'original' && !this.genreBypass ? this.api.genreProfile?.(t) || null : null;
     const st = S.on ? adapt(t?.mx, t, this.liveFor(t), gp) : { params: { off: true }, eq: flatEq(), decisions: ['Moteur de mastering désactivé'], issues: [], genre: null };
     this.state = st;
     if (this.ready) {
@@ -620,14 +685,20 @@ export class Mastering {
 
 const ANALYSIS_RATE = 22050;
 
-export async function analyzeMastering(track, maxSeconds = 420) {
+/** Décodage pour l'analyse et le contrôle qualité (22 050 Hz stéréo ; MP3 > 12 Mo : début du fichier). */
+export async function decodeForAnalysis(track) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!OAC || !('AudioWorkletNode' in window)) throw new Error('Analyse non prise en charge');
   let data = track.blob;
   const isMp3 = /mpeg|mp3/.test(data.type) || /\.mp3$/i.test(track.name || '');
   if (isMp3 && data.size > 12e6) data = data.slice(0, 12e6);
   const buf = await data.arrayBuffer();
-  const dec = await new OAC(2, ANALYSIS_RATE, ANALYSIS_RATE).decodeAudioData(buf);
+  return new OAC(2, ANALYSIS_RATE, ANALYSIS_RATE).decodeAudioData(buf);
+}
+export { ANALYSIS_RATE };
+
+export async function analyzeMastering(track, maxSeconds = 420) {
+  const dec = await decodeForAnalysis(track);
   const len = Math.min(dec.length, Math.floor(maxSeconds * ANALYSIS_RATE));
   const res = await renderThrough(dec, len, ANALYSIS_RATE, { off: true, light: false }, null);
   const p = res.profile;
@@ -644,16 +715,18 @@ export async function analyzeMastering(track, maxSeconds = 420) {
 }
 
 /** Rendu hors ligne à travers la chaîne (EQ natifs + processeur). Retourne le rendu et le profil d'entrée / sortie. */
-async function renderThrough(buffer, len, rate, params, eq, channels = 1, gp = null) {
+export async function renderThrough(buffer, len, rate, params, eq, channels = 1, gp = null, qc = false) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const extra = Math.ceil(rate * 0.004);
   const ctx = new OAC(channels, len + extra, rate);
   await ctx.audioWorklet.addModule('js/master-worklet.js');
-  const node = new AudioWorkletNode(ctx, 'simba-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params } });
+  const node = new AudioWorkletNode(ctx, 'simba-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params, qc } });
   let last = null;
   node.port.onmessage = (e) => { if (e.data.type === 'meter') last = e.data; };
   node.port.postMessage({ type: 'params', p: params });
-  if (params.gain != null) node.port.postMessage({ type: 'reset', gain: params.gain });
+  // Le gain initial est déjà transmis à la création (processorOptions). En rendu hors ligne, un message « reset »
+  // peut n'arriver qu'après la fin du rendu et effacer toutes les mesures : jamais envoyé pour le contrôle qualité.
+  if (params.gain != null && !qc) node.port.postMessage({ type: 'reset', gain: params.gain });
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   let head = src;

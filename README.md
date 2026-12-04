@@ -71,6 +71,7 @@ python3 -m http.server 8000
 | `js/video.js` | Dual Playback : image vidéo synchronisée, miniatures, formats |
 | `js/master-worklet.js` · `js/mastering.js` · `js/studio.js` | SIMBA MASTERING ENGINE : DSP (AudioWorklet), adaptation, SIMBA SOUND STUDIO |
 | `js/genre-profiles.js` · `js/genreiq.js` · `js/genreui.js` | SIMBA GENRE IQ : 123 profils, analyse du style, recommandation, éditeur, Sound DNA |
+| `js/sound-intelligence.js` | SIMBA SOUND INTELLIGENCE : profil par morceau, empreinte du contenu, contrôle qualité (pilote le moteur existant, sans nœud audio propre) |
 | `js/tags.js` | Lecture des métadonnées et pochettes |
 | `js/db.js` | Stockage local (IndexedDB) |
 | `sw.js` · `manifest.webmanifest` | Mode hors ligne et installation |
