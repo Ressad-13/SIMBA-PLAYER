@@ -145,7 +145,8 @@ export class Analyzer {
     this.total = 0;
   }
 
-  needs(t) { return t && !t.analyzedAt && t.blob; }
+  // Vidéos exclues : les décoder entièrement en mémoire serait trop lourd pour l'iPhone
+  needs(t) { return t && !t.analyzedAt && t.blob && t.kind !== 'video' && t.blob.size < 80e6; }
 
   enqueue(tracks, priority = false) {
     const add = tracks.filter((t) => this.needs(t) && !this.queue.includes(t));

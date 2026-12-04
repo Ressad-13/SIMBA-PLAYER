@@ -1435,3 +1435,62 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .bt-btns button.on.ok { background: color-mix(in srgb, var(--green) 30%, transparent); border-color: var(--green); color: #fff; }
 .bt-btns button.on.ko { background: rgba(255, 90, 110, .25); border-color: #ff6b7d; color: #fff; }
 .bt-test .btn-pair { margin-top: 12px; }
+
+/* =====================================================================
+   SIMBA DUAL PLAYBACK — VIDEO / AUDIO ONLY (v23)
+   ===================================================================== */
+.cats { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.cats .cat { font-size: 12px; }
+.cats .cat-tile { padding: 12px; border-radius: 16px; }
+.t-badge { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 6px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .6px; color: #fff; background: linear-gradient(135deg, var(--violet), var(--blue)); vertical-align: 1px; }
+
+/* Sélecteur à deux états */
+.mode-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: min(78vw, 300px); margin: 2px auto 12px; padding: 4px; border-radius: 999px; background: rgba(10, 12, 36, .7); border: 1px solid var(--line-strong); box-shadow: 0 0 18px color-mix(in srgb, var(--blue) 25%, transparent); z-index: 3; }
+.mode-switch button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 1.2px; color: #aeb3d8; transition: color .3s; }
+.mode-switch button span { width: 16px; height: 16px; }
+.mode-switch button[aria-checked="true"] { color: #fff; }
+.ms-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px; background: linear-gradient(135deg, var(--violet), var(--blue) 60%, var(--cyan)); box-shadow: 0 0 16px var(--glow-b), inset 0 0 0 1px rgba(255, 255, 255, .18); transition: transform .42s cubic-bezier(.34, 1.4, .64, 1); }
+.mode-switch[data-mode="audio"] .ms-thumb { transform: translateX(100%); }
+
+/* Lecteur vidéo intégré */
+#player.video-on .np-art, #player.video-on .np-ring, #player.video-on .np-halo, #player.video-on .np-scene, #player.video-on .swipe-hint { visibility: hidden; }
+.np-video { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; }
+.np-video video { width: min(94vw, 440px); max-height: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 18px; background: #000; box-shadow: 0 0 30px color-mix(in srgb, var(--violet) 45%, transparent), 0 0 70px color-mix(in srgb, var(--blue) 25%, transparent); border: 1px solid var(--line-strong); opacity: 0; transition: opacity .35s ease; }
+.np-video.ready video, .np-video video[poster] { opacity: 1; }
+.nv-full { position: absolute; right: calc(50% - min(47vw, 220px) + 10px); bottom: calc(50% - min(26.5vw, 124px) + 10px); width: 38px; height: 38px; padding: 9px; border-radius: 12px; background: rgba(5, 6, 20, .6); border: 1px solid rgba(255, 255, 255, .2); color: #fff; z-index: 2; }
+.nv-ui { display: none; }
+
+/* Plein écran SIMBA */
+#player.video-full { overflow: hidden; }
+.np-video.full { position: fixed; inset: 0; z-index: 200; background: #000; }
+.np-video.full video { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
+.np-video.full .nv-full { display: none; }
+.np-video.full.rot video { width: 100vh; height: 100vw; transform: rotate(90deg); }
+.np-video.full .nv-ui { display: flex; flex-direction: column; justify-content: space-between; position: absolute; inset: 0; padding: calc(var(--safe-t) + 10px) 16px calc(var(--safe-b) + 14px); background: linear-gradient(180deg, rgba(0, 0, 0, .6), transparent 22%, transparent 70%, rgba(0, 0, 0, .7)); opacity: 0; pointer-events: none; transition: opacity .3s; }
+.np-video.full.ui .nv-ui { opacity: 1; pointer-events: auto; }
+.np-video.full.rot .nv-ui { width: 100vh; height: 100vw; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(90deg); }
+.nv-top, .nv-row { display: flex; align-items: center; gap: 12px; }
+.nv-title { flex: 1; min-width: 0; text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-btn { width: 40px; height: 40px; padding: 9px; border-radius: 50%; color: #fff; font-size: 20px; flex: none; }
+.nv-row .nv-btn { width: auto; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 1px; border: 1px solid rgba(255, 255, 255, .35); }
+.nv-mid { display: flex; justify-content: center; align-items: center; gap: 34px; }
+.nv-btn.big { width: 54px; height: 54px; padding: 13px; }
+.nv-btn.huge { width: 74px; height: 74px; padding: 20px; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); }
+.nv-seek { width: 100%; accent-color: var(--cyan); }
+.nv-row span { white-space: nowrap; font-size: 13px; font-variant-numeric: tabular-nums; color: #dfe2ff; }
+.nv-bright { flex: 1; display: flex; align-items: center; gap: 6px; justify-content: flex-end; font-size: 15px; }
+.nv-bright input { width: min(32vw, 160px); accent-color: #ffd36b; }
+
+/* Grille Vidéos */
+.vid-actions { margin: 4px 0 14px; }
+.video-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding-bottom: 20px; }
+.v-card { position: relative; min-width: 0; cursor: pointer; }
+.v-thumb { position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+.v-card.active .v-thumb { border-color: var(--cyan); box-shadow: 0 0 16px var(--glow-c); }
+.v-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.v-dur, .v-res { position: absolute; bottom: 6px; padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .7); }
+.v-dur { right: 6px; } .v-res { left: 6px; color: var(--cyan); }
+.v-card strong, .v-card > span { display: block; padding-right: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-card strong { margin-top: 7px; font-size: 14px; }
+.v-card > span { font-size: 12px; color: var(--muted); }
+.v-card .t-more { position: absolute; right: -4px; bottom: 2px; }

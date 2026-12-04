@@ -14,9 +14,10 @@ Ta musique reste sur ton appareil : pas de compte, pas de serveur, pas de suivi.
 - **Paramètres** : 5 thèmes, taille du texte, animations, effets 3D, mode performance, gestion du stockage, diagnostic de lecture.
 - **SIMBA Studio** (Paramètres) : Smart Crossfade (vrai fondu enchaîné), Volume Intelligence (analyse du niveau, gain automatique, limiteur), égaliseur paramétrique avec courbe réelle, profils d'écouteurs, spatialisation SIMBA, **DJ Engine** (BPM, conseils de transition, mode DJ), gestes personnalisables, commande vocale, minuteur et réveil, détecteur de doublons, vérification et sauvegarde de la bibliothèque, Metadata Studio (écriture des tags MP3), téléchargements depuis une URL directe, synchronisation par fichier et playlists M3U/JSON, Theme Studio, mini lecteur, formats lus.
 - **Lecture en cours** : vue **vinyle 3D** synchronisée, paroles **mot par mot** (karaoké) avec décalage par titre, suggestions dans la file d'attente, partage de l'écoute, pochette animée.
+- **SIMBA Dual Playback** : vidéos MP4 / MOV / M4V importées depuis Fichiers, à regarder (VIDEO) ou à écouter comme un morceau (AUDIO ONLY), bascule instantanée sans coupure du son, plein écran, playlists mixtes. Aucun fichier converti ni dupliqué.
 - **Hors ligne** : une fois chargée, l'app fonctionne sans connexion.
 
-Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md). Écouteurs sans fil : [`docs/BLUETOOTH.md`](docs/BLUETOOTH.md).
+Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md). Écouteurs sans fil : [`docs/BLUETOOTH.md`](docs/BLUETOOTH.md). Vidéos : [`docs/VIDEO.md`](docs/VIDEO.md).
 
 ## Installer sur iPhone
 
@@ -64,6 +65,7 @@ python3 -m http.server 8000
 | `js/library.js` | Doublons, sauvegarde, vérification, M3U/JSON, écriture des tags MP3, formats |
 | `js/downloads.js` · `js/voice.js` · `js/vinyl.js` | Téléchargements, commande vocale, vinyle 3D |
 | `js/route.js` | Sortie audio, écouteurs sans fil, chien de garde du moteur |
+| `js/video.js` | Dual Playback : image vidéo synchronisée, miniatures, formats |
 | `js/tags.js` | Lecture des métadonnées et pochettes |
 | `js/db.js` | Stockage local (IndexedDB) |
 | `sw.js` · `manifest.webmanifest` | Mode hors ligne et installation |
