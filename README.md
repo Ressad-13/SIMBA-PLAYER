@@ -7,6 +7,7 @@ Ta musique reste sur ton appareil : pas de compte, pas de serveur, pas de suivi.
 
 - **Bibliothèque** : import depuis l'app Fichiers, lecture des titres, artistes, albums, genres, pochettes et paroles intégrés (MP3, M4A/AAC, FLAC), modification des infos, recherche, playlists, favoris, SIMBA MIX.
 - **Lecture en cours** : pochette avec anneau néon, visualiseur réactif, **paroles synchronisées** (fichiers `.lrc` ou paroles intégrées), file d'attente réorganisable, gestes, minuteur de sommeil, vitesse, AirPlay, lecture en arrière-plan et commandes sur l'écran verrouillé.
+- **Immersive Edition** : écran de démarrage cinématique, scène visuelle réactive derrière la pochette (Circular Pulse, Fluid Wave, Particle Universe, Spectrum Pro, 3D Immersive en WebGL), brume cinématique, pochette 3D avec halo et reflets, swipe qui suit le doigt, égaliseur visuel (activité mesurée par bande), réglages *Expérience visuelle*. Toutes les réactions viennent de la vraie analyse FFT du son.
 - **SIMBA Sound Intelligence** : détection du genre (tags du fichier ou analyse audio) et réglage automatique du son, Bass Boost, Vocal Clarity, Dynamic Control.
 - **Égaliseur avancé** : 9 bandes, Basses / Aigus / Balance, profils (dont les tiens), Crossfade, ReplayGain, Normalisation.
 - **Statistiques** : temps d'écoute sur 7 jours / 30 jours / 12 mois, top artistes, top titres, **rétrospective annuelle** en diapositives.
@@ -49,6 +50,9 @@ python3 -m http.server 8000
 | `js/nowplaying.js` | Gestes, minuteur, vitesse, AirPlay |
 | `js/player.js` | Double lecteur pour la lecture en arrière-plan |
 | `js/lyrics.js` · `js/recap.js` | Paroles (LRC) et rétrospective annuelle |
+| `js/features.js` | Analyse audio commune (FFT, bandes, beat) et boucle d'animation |
+| `js/scene.js` | Scène immersive (5 modes, WebGL) et ambiance réactive |
+| `js/visualizer.js` | Spectrum Pro sous le titre, barres Sound Intelligence |
 | `js/stats.js` · `js/settings.js` | Statistiques et paramètres |
 | `js/tags.js` | Lecture des métadonnées et pochettes |
 | `js/db.js` | Stockage local (IndexedDB) |

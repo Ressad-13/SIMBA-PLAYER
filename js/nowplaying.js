@@ -30,7 +30,7 @@ export class NowPlaying {
 
   tint(url) {
     if (!url) return;
-    const apply = (c) => this.api.root.style.setProperty('--tint', c);
+    const apply = (c) => { this.currentTint = c; this.api.root.style.setProperty('--tint', c); };
     if (this.tintCache.has(url)) { apply(this.tintCache.get(url)); return; }
     const img = new Image();
     img.onload = () => {
@@ -59,30 +59,122 @@ export class NowPlaying {
 
   bindGestures() {
     const { root, stage, art } = this.api;
+    const meta = root.querySelector('.np-meta');
+    let drag = null;
+    this.hDrag = false;
+    const anim = () => !document.documentElement.classList.contains('no-anim');
+    const setVars = (sx, sry, sop) => {
+      art.style.setProperty('--sx', `${sx}px`);
+      art.style.setProperty('--sry', `${sry}deg`);
+      art.style.setProperty('--sop', sop);
+    };
+    const hints = (p) => {
+      stage.style.setProperty('--hint-next', Math.max(0, -p * 1.8).toFixed(2));
+      stage.style.setProperty('--hint-prev', Math.max(0, p * 1.8).toFixed(2));
+    };
+
+    stage.addEventListener('dragstart', (e) => e.preventDefault()); // pas de « glisser l'image » natif
+    // Swipe horizontal sur la pochette : elle suit le doigt (Pointer Events, compatibles Safari iOS)
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || !e.isPrimary || !this.api.hasTrack()) return;
+      if (e.target.closest('button, .seek, .np-lyrics, a, input')) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mode: null, dx: 0, vx: 0, lx: e.clientX, lt: performance.now() };
+    });
+    const move = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.mode) {
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          drag.mode = 'h';
+          this.hDrag = true;
+          art.classList.add('dragging');
+          meta?.classList.add('dragging');
+          try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        } else if (Math.abs(dy) > 10) { drag = null; return; } // défilement vertical : on laisse faire
+        else return;
+      }
+      const now = performance.now();
+      drag.vx = (e.clientX - drag.lx) / Math.max(1, now - drag.lt);
+      drag.lx = e.clientX; drag.lt = now;
+      drag.dx = dx;
+      const w = art.offsetWidth || 300;
+      const p = Math.max(-1.2, Math.min(1.2, dx / w));
+      setVars(dx, p * 22, 1 - Math.abs(p) * 0.35);
+      hints(p);
+      if (meta) { meta.style.transform = `translateX(${dx * 0.35}px)`; meta.style.opacity = 1 - Math.abs(p) * 0.6; }
+    };
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      if (d.mode !== 'h') return;
+      art.classList.remove('dragging');
+      meta?.classList.remove('dragging');
+      setTimeout(() => { this.hDrag = false; }, 50);
+      const w = art.offsetWidth || 300;
+      const commit = Math.abs(d.dx) > w * 0.28 || (Math.abs(d.vx) > 0.55 && Math.abs(d.dx) > 30);
+      hints(0);
+      if (!commit) {
+        // Retour élastique
+        art.classList.add('spring');
+        setVars(0, 0, 1);
+        if (meta) { meta.style.transform = ''; meta.style.opacity = ''; }
+        setTimeout(() => art.classList.remove('spring'), 600);
+        return;
+      }
+      this.changeTrack(d.dx < 0 ? 'next' : 'prev', w);
+    };
+    addEventListener('pointermove', move, { passive: true });
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+
+    // Glisser vers le bas (en haut de l'écran) : fermer le lecteur
     let x0 = 0, y0 = 0, t0 = 0, tracking = false;
     root.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1 || e.target.closest('.seek, button, canvas')) { tracking = false; return; }
+      if (e.touches.length !== 1 || e.target.closest('.seek, button, .np-lyrics, input')) { tracking = false; return; }
       tracking = true;
       x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
     }, { passive: true });
     root.addEventListener('touchend', (e) => {
-      if (!tracking) return;
+      if (!tracking || this.hDrag) { tracking = false; return; }
       tracking = false;
       const t = e.changedTouches[0];
       const dx = t.clientX - x0, dy = t.clientY - y0;
-      const fast = Date.now() - t0 < 600;
-      // Glisser vers le bas (en haut de l'écran) : fermer
-      if (dy > 110 && Math.abs(dy) > Math.abs(dx) * 1.5 && root.scrollTop <= 0 && fast) { this.api.close(); return; }
-      // Glisser horizontalement sur la pochette : titre suivant / précédent
-      if (stage.contains(e.target) && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && fast && this.api.hasTrack()) {
-        const dir = dx < 0 ? 'left' : 'right';
-        art.classList.remove('swipe-left', 'swipe-right');
-        void art.offsetWidth;
-        art.classList.add(`swipe-${dir}`);
-        setTimeout(() => art.classList.remove(`swipe-${dir}`), 420);
-        if (dir === 'left') this.api.next(); else this.api.previous();
-      }
+      if (dy > 110 && Math.abs(dy) > Math.abs(dx) * 1.5 && root.scrollTop <= 0 && Date.now() - t0 < 600) this.api.close();
     }, { passive: true });
+
+    this.setVars = setVars;
+    this.meta = meta;
+    this.anim = anim;
+  }
+
+  /**
+   * Transition directionnelle vers le titre suivant / précédent :
+   * la pochette et le titre sortent, la nouvelle pochette entre du côté opposé.
+   * Utilisée par le swipe et par les boutons précédent / suivant.
+   */
+  changeTrack(dir, w = this.api.art.offsetWidth || 300, viaButton = false) {
+    const { art } = this.api;
+    const meta = this.meta;
+    const sign = dir === 'next' ? -1 : 1;
+    const go = () => (dir === 'next' ? this.api.next() : this.api.previous());
+    if (!this.anim()) { this.setVars(0, 0, 1); if (meta) { meta.style.transform = ''; meta.style.opacity = ''; } go(); return; }
+    art.classList.add('out');
+    this.setVars(sign * w * 1.25, sign * 30, 0);
+    if (meta) { meta.style.transition = 'transform .2s ease-in, opacity .2s ease-in'; meta.style.transform = `translateX(${sign * 60}px)`; meta.style.opacity = 0; }
+    setTimeout(() => {
+      go();
+      // Entrée depuis le côté opposé
+      art.classList.remove('out');
+      art.classList.add('dragging');
+      this.setVars(-sign * w * (viaButton ? 0.4 : 0.6), -sign * 18, 0);
+      if (meta) { meta.style.transition = 'none'; meta.style.transform = `translateX(${-sign * 50}px)`; }
+      void art.offsetWidth;
+      art.classList.remove('dragging');
+      art.classList.add('spring');
+      this.setVars(0, 0, 1);
+      if (meta) { meta.style.transition = ''; meta.style.transform = ''; meta.style.opacity = ''; }
+      setTimeout(() => art.classList.remove('spring'), 650);
+    }, 210);
   }
 
   /* ---------- Menu ⋮ ---------- */

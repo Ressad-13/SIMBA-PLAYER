@@ -39,10 +39,13 @@
 
   <!-- ============ ÉCRAN DE DÉMARRAGE ============ -->
   <div id="splash" class="splash" aria-hidden="true">
-    <div class="splash-sky"></div>
+    <canvas id="splashFx" class="splash-fx"></canvas>
+    <div class="splash-halo"></div>
     <div class="splash-logo">
       <span class="orbit"></span>
+      <span class="orbit o2"></span>
       <img src="icons/logo.svg" alt="">
+      <span class="shine"></span>
     </div>
     <div class="splash-word">SIMBA</div>
     <div class="splash-sub">PLAYER</div>
@@ -128,6 +131,7 @@
 
   <!-- ============ LECTURE EN COURS ============ -->
   <section id="player" class="overlay" aria-label="Lecture en cours" hidden>
+    <div class="np-fog" aria-hidden="true"><i></i><i></i><i></i></div>
     <header class="ov-head">
       <button class="circle-btn" data-close data-i="back" aria-label="Fermer"></button>
       <div class="ov-title"><span>Lecture en cours</span><small id="formatBadge"></small></div>
@@ -135,9 +139,14 @@
     </header>
 
     <div class="np-stage">
+      <canvas class="np-scene" id="npScene" aria-hidden="true"></canvas>
+      <canvas class="np-scene gl" id="npSceneGL" aria-hidden="true" hidden></canvas>
+      <div class="np-halo" aria-hidden="true"></div>
       <div class="np-ring" aria-hidden="true"></div>
-      <div class="np-art" id="npArtWrap"><img id="npArt" alt=""></div>
+      <div class="np-art" id="npArtWrap"><img id="npArt" alt="" draggable="false"></div>
       <div class="np-ring front" aria-hidden="true"></div>
+      <span class="swipe-hint prev" aria-hidden="true">‹ Précédent</span>
+      <span class="swipe-hint next" aria-hidden="true">Suivant ›</span>
     </div>
     <div class="np-lyrics" id="npLyrics" hidden></div>
 

@@ -2,6 +2,7 @@
 
 import { clearStats } from './stats.js';
 import { readBgLog } from './player.js';
+import { SCENE_MODES } from './scene.js';
 import { esc, fmtDur } from './util.js';
 import { I } from './icons.js';
 
@@ -26,7 +27,18 @@ const DEFAULTS = {
   autoNext: true,
   resume: true,
   textSize: 'm',      // s | m | l | xl
+  // Expérience visuelle
+  fx: true,           // effets visuels du lecteur
+  scene: 'pulse',     // pulse | fluid | particles | spectrum | immersive | off
+  fog: 60,            // intensité de la brume (0–100)
+  glow: 70,           // intensité lumineuse (0–100)
+  density: 'medium',  // densité des particules : low | medium | high
+  immersive: false,   // scène plein écran derrière tout le lecteur
+  strip: 'center',    // bande sous le titre : center (Spectrum Pro) | bars | off
 };
+
+/** Réglage « Réduire les animations » d'iOS / du système. */
+export const osReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const prefs = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; }
@@ -39,7 +51,11 @@ function save() {
 export function applyPrefs() {
   const root = document.documentElement;
   root.dataset.theme = THEMES[prefs.theme] ? prefs.theme : 'neon';
-  root.classList.toggle('no-anim', !prefs.animations);
+  root.classList.toggle('no-anim', !prefs.animations || osReducedMotion());
+  root.classList.toggle('no-fx', !prefs.fx);
+  root.classList.toggle('immersive', !!prefs.immersive && prefs.fx);
+  root.style.setProperty('--fog-k', (prefs.fog / 100).toFixed(2));
+  root.style.setProperty('--glow-k', (prefs.glow / 100).toFixed(2));
   root.classList.toggle('fx3d', prefs.effects3d);
   root.classList.toggle('perf', prefs.performance);
   root.dataset.text = ['s', 'm', 'l', 'xl'].includes(prefs.textSize) ? prefs.textSize : 'm';
@@ -88,19 +104,43 @@ export class SettingsView {
     this.subPage = null;
     for (const el of [root, subRoot]) {
       el.addEventListener('change', (e) => {
+        const range = e.target.dataset.range;
+        if (range) { prefs[range] = Number(e.target.value); save(); applyPrefs(); api.onPref(range); return; }
+        const inv = e.target.dataset.prefInv;
+        if (inv) { prefs[inv] = !e.target.checked; save(); applyPrefs(); api.onPref(inv); return; }
         const key = e.target.dataset.pref;
         if (!key) return;
         prefs[key] = e.target.checked;
         save(); applyPrefs(); api.onPref(key);
       });
       el.addEventListener('click', (e) => this.click(e));
+      el.addEventListener('input', (e) => {
+        const r = e.target.dataset.range;
+        if (!r) return;
+        e.target.closest('.range-row').querySelector('b').textContent = `${e.target.value}%`;
+        prefs[r] = Number(e.target.value); applyPrefs(); api.onPref(r);
+      });
     }
   }
 
+  /** Modifie une préférence depuis l'extérieur (ex. bouton visualiseur du lecteur). */
+  setPref(key, value) {
+    prefs[key] = value;
+    save(); applyPrefs(); this.api.onPref(key);
+    if (this.subPage === 'visual' && !this.sub.hidden) this.renderSub();
+  }
+
   async click(e) {
-    const t = e.target.closest('[data-theme-pick],[data-text-size],[data-sub],[data-act],[data-back],[data-home]');
+    const t = e.target.closest('[data-theme-pick],[data-text-size],[data-scene],[data-density],[data-strip],[data-sub],[data-act],[data-back],[data-home]');
     if (!t) return;
     const { api } = this;
+    if (t.dataset.scene || t.dataset.density || t.dataset.strip) {
+      const key = t.dataset.scene ? 'scene' : t.dataset.density ? 'density' : 'strip';
+      prefs[key] = t.dataset[key];
+      save(); applyPrefs(); api.onPref(key);
+      this.renderSub();
+      return;
+    }
     if (t.dataset.textSize) {
       prefs.textSize = t.dataset.textSize;
       save(); applyPrefs(); this.renderSub();
@@ -183,6 +223,7 @@ export class SettingsView {
       </section>
 
       <section class="card link-card">
+        ${link('visual', 'sparkles', 'Expérience visuelle')}
         ${link('audio', 'speaker', 'Son &amp; Audio')}
         ${link('files', 'folder', 'Gestion des fichiers')}
         ${link('privacy', 'shield', 'Confidentialité')}
@@ -202,7 +243,7 @@ export class SettingsView {
     const tracks = this.api.getTracks();
     const size = tracks.reduce((n, t) => n + (t.blob?.size || 0), 0);
     const duration = tracks.reduce((n, t) => n + (t.duration || 0), 0);
-    const titles = { look: 'Apparence & Thème', audio: 'Son & Audio', files: 'Gestion des fichiers', privacy: 'Confidentialité', about: 'À propos de SIMBA' };
+    const titles = { look: 'Apparence & Thème', audio: 'Son & Audio', visual: 'Expérience visuelle', files: 'Gestion des fichiers', privacy: 'Confidentialité', about: 'À propos de SIMBA' };
 
     const body = {
       look: `
@@ -258,6 +299,34 @@ export class SettingsView {
           <p class="note">Ta musique et tes statistiques restent <b>uniquement sur cet appareil</b>. SIMBA n’envoie rien sur Internet : pas de compte, pas de suivi, pas de publicité.</p>
         </section>
         <button class="danger-btn" data-act="clear-stats">Effacer les statistiques d’écoute</button>`,
+      visual: `
+        <section class="card pad">
+          ${sw('fx', 'Effets visuels', 'Scène animée, brume et pochette réactives dans Lecture en cours')}
+        </section>
+        <h3 class="sub-title">Visualiseur</h3>
+        <div class="scene-grid">${Object.entries(SCENE_MODES).map(([id, name]) => `
+          <button class="scene-chip${prefs.scene === id ? ' on' : ''}" data-scene="${id}" aria-pressed="${prefs.scene === id}">
+            <span class="sc-prev sc-${id}"></span>${name}
+          </button>`).join('')}</div>
+        <section class="card pad">
+          <label class="range-row"><span>Intensité de la brume<b>${prefs.fog}%</b></span><input type="range" min="0" max="100" step="5" value="${prefs.fog}" data-range="fog"></label>
+          <label class="range-row"><span>Intensité lumineuse<b>${prefs.glow}%</b></span><input type="range" min="20" max="100" step="5" value="${prefs.glow}" data-range="glow"></label>
+          <div class="sw-row"><span class="sw-text">Spectre sous le titre</span>
+            <div class="seg-mini wide">${[['center', 'Spectre'], ['bars', 'Barres'], ['off', 'Masqué']].map(([k, l]) => `<button data-strip="${k}" class="${prefs.strip === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          </div>
+          <div class="sw-row"><span class="sw-text">Densité des particules<small>Mode Particle Universe</small></span>
+            <div class="seg-mini wide">${[['low', 'Faible'], ['medium', 'Moyenne'], ['high', 'Élevée']].map(([k, l]) => `<button data-density="${k}" class="${prefs.density === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          </div>
+        </section>
+        <section class="card pad">
+          ${sw('immersive', 'Mode immersif', 'La scène occupe tout l’écran de lecture')}
+          ${sw('performance', 'Mode performance', '30 images/s, moins de particules et de lueurs : économise la batterie')}
+          <label class="sw-row">
+            <span class="sw-text">Réduire les animations<small>${osReducedMotion() ? 'Activé aussi dans les réglages d’accessibilité de l’iPhone' : 'Transitions et mouvements réduits au minimum'}</small></span>
+            <input type="checkbox" class="switch" data-pref-inv="animations" ${prefs.animations ? '' : 'checked'}>
+          </label>
+        </section>
+        <p class="note small">Les visualiseurs réagissent à la vraie analyse du son et nécessitent le <b>Traitement audio SIMBA</b> (Son &amp; Audio). Écran verrouillé, ils se mettent en veille ; la musique continue.</p>`,
       about: `
         <div class="version-card big"><img src="icons/logo.svg" alt=""><div><strong>SIMBA PLAYER</strong><span>v${VERSION}</span></div></div>
         <section class="card pad">

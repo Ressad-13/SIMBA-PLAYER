@@ -1,7 +1,9 @@
 import { allTracks, putTrack, deleteTrack } from './db.js';
 import { readTags } from './tags.js';
 import { Engine, sound } from './audio.js';
-import { Visualizer } from './visualizer.js';
+import { Visualizer, setVisualContext } from './visualizer.js';
+import { FrameLoop, AudioFeatures } from './features.js';
+import { SceneRenderer, AmbientDriver, SCENE_MODES } from './scene.js';
 import { Tracker, StatsView, topTrackIds } from './stats.js';
 import { prefs, applyPrefs, SettingsView } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
@@ -37,7 +39,7 @@ const state = {
   pendingTime: null,
   fadingOut: false,
 };
-let vizMode = saved.vizMode || 'center';
+let vizMode = prefs.strip || saved.vizMode || 'center';
 let playlists = (() => { try { return JSON.parse(localStorage.getItem('simba:playlists')) || []; } catch { return []; } })();
 const savePlaylists = () => { try { localStorage.setItem('simba:playlists', JSON.stringify(playlists)); } catch { /* ignore */ } };
 
@@ -68,6 +70,11 @@ document.addEventListener('visibilitychange', onVisibility);
 addEventListener('pagehide', onVisibility);
 addEventListener('pageshow', onVisibility);
 engine.enabled = prefs.processing;
+// Couche commune d'analyse audio + boucle d'animation partagée par tous les effets visuels
+const loop = new FrameLoop();
+loop.lowPower = prefs.performance;
+const features = new AudioFeatures({ engine, isPlaying: () => !audio.paused, isNative: () => audio.native });
+setVisualContext(features, loop);
 const tracker = new Tracker();
 const detector = new GenreDetector(engine);
 
@@ -89,8 +96,22 @@ const artCache = new Map();
 function artFor(id, seed = id) {
   const t = byId(id);
   if (t?.art) {
-    if (!artCache.has(id)) artCache.set(id, URL.createObjectURL(t.art));
-    return artCache.get(id);
+    if (artCache.has(id)) {
+      // LRU : la pochette redevient la plus récente
+      const u = artCache.get(id); artCache.delete(id); artCache.set(id, u);
+      return u;
+    }
+    const url = URL.createObjectURL(t.art);
+    artCache.set(id, url);
+    // Mémoire : au-delà de 400 pochettes, on libère les plus anciennes (jamais celle en cours)
+    if (artCache.size > 400) {
+      for (const [k, u] of artCache) {
+        if (artCache.size <= 360) break;
+        if (k === state.currentId) continue;
+        URL.revokeObjectURL(u); artCache.delete(k);
+      }
+    }
+    return url;
   }
   return DEFAULT_ART[hash(t ? t.artist + (t.album || '') : seed || '') % DEFAULT_ART.length];
 }
@@ -194,7 +215,7 @@ function openOverlay(name) {
   el.hidden = false;
   el.style.zIndex = 40 + overlayStack.length;
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
-  if (name === 'player') { renderPlayer(); if (vizMode !== 'off') npViz.start(); }
+  if (name === 'player') { renderPlayer(); startPlayerFx(); }
   views[name]?.show();
 }
 function closeOverlay() {
@@ -203,7 +224,7 @@ function closeOverlay() {
   const el = $(name);
   el.classList.remove('in');
   views[name]?.hide();
-  if (name === 'player') npViz.stop();
+  if (name === 'player') stopPlayerFx();
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 360 : 0);
   if (overlayStack.at(-1) === 'intelligence') views.intelligence.render();
   if (overlayStack.at(-1) === 'player') renderPlayer();
@@ -946,7 +967,15 @@ function renderNowPlaying() {
 
 function renderPlayer() {
   const t = current();
-  $('npArt').src = t ? artFor(t.id) : 'assets/cover-moon.jpg';
+  const newArt = t ? artFor(t.id) : 'assets/cover-moon.jpg';
+  const artImg = $('npArt');
+  if (artImg.getAttribute('src') !== newArt) {
+    artImg.src = newArt;
+    // Fondu de pochette (le swipe gère sa propre animation)
+    if (!artWrap.classList.contains('spring') && !artWrap.classList.contains('dragging')) {
+      artImg.classList.remove('swap'); void artImg.offsetWidth; artImg.classList.add('swap');
+    }
+  }
   $('npTitle').textContent = t ? t.title : 'Aucun titre';
   $('npArtist').textContent = t ? t.artist : 'Importe ta musique';
   const fav = $('npFav');
@@ -1018,8 +1047,13 @@ lyricsBox.addEventListener('click', (e) => {
 });
 for (const ev of ['touchmove', 'wheel']) lyricsBox.addEventListener(ev, () => { lyricsUserScroll = Date.now(); }, { passive: true });
 
+let lastPlaying = null;
 function renderPlayState() {
   const playing = !audio.paused;
+  if (lastPlaying !== null && lastPlaying !== playing) {
+    for (const b of [$('playBtn'), $('miniPlay')]) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  }
+  lastPlaying = playing;
   $('miniPlay').innerHTML = playing ? I.pause : I.play;
   $('miniPlay').setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
   $('playBtn').innerHTML = playing ? I.pause : I.playPause;
@@ -1076,21 +1110,28 @@ seek.addEventListener('pointerdown', (e) => {
   seek.addEventListener('pointercancel', up);
 });
 
-const npViz = new Visualizer($('npViz'), {
-  getSpectrum: () => engine.spectrum(),
-  isPlaying: () => !audio.paused,
-  style: vizMode === 'bars' ? 'bars' : 'center',
-  bars: vizMode === 'bars' ? 40 : 56,
-});
-npViz.lowPower = prefs.performance;
-$('npViz').classList.toggle('off', vizMode === 'off');
-$('vizModeBtn').addEventListener('click', () => {
-  vizMode = { center: 'bars', bars: 'off', off: 'center' }[vizMode];
-  if (vizMode === 'off') npViz.stop();
-  else { npViz.style = vizMode; npViz.levels = new Float32Array(vizMode === 'bars' ? 40 : 56); npViz.start(); }
+// Bande sous le titre : Spectrum Pro (ou barres / masquée, au choix dans Expérience visuelle)
+let npViz = makeStripViz();
+function makeStripViz() {
+  const v = new Visualizer($('npViz'), { style: vizMode === 'bars' ? 'bars' : 'spectrum', bars: vizMode === 'bars' ? 40 : 64 });
+  v.lowPower = prefs.performance;
   $('npViz').classList.toggle('off', vizMode === 'off');
-  toast({ center: 'Visualiseur : spectre', bars: 'Visualiseur : barres', off: 'Visualiseur masqué' }[vizMode]);
+  return v;
+}
+function setStripMode(mode) {
+  npViz.stop();
+  vizMode = mode;
+  npViz = makeStripViz();
   saveState();
+  if (overlayStack.includes('player') && vizMode !== 'off') npViz.start();
+}
+
+// Bouton visualiseur du lecteur : fait défiler les modes de la scène
+$('vizModeBtn').addEventListener('click', () => {
+  const order = Object.keys(SCENE_MODES);
+  const nextMode = order[(order.indexOf(prefs.scene) + 1) % order.length];
+  settingsView.setPref('scene', nextMode);
+  toast(`Visualiseur : ${SCENE_MODES[nextMode]}`);
 });
 
 // Effet 3D : la pochette suit le doigt
@@ -1113,8 +1154,11 @@ mini.addEventListener('click', (e) => {
   openOverlay('player');
 });
 $('playBtn').addEventListener('click', togglePlay);
-$('nextBtn').addEventListener('click', () => next());
-$('prevBtn').addEventListener('click', previous);
+$('nextBtn').addEventListener('click', () => (state.currentId ? np.changeTrack('next', undefined, true) : next()));
+$('prevBtn').addEventListener('click', () => {
+  // « Précédent » au-delà de 3 s revient au début du titre : pas d'animation de changement
+  if (audio.currentTime > 3 || !state.currentId) previous(); else np.changeTrack('prev', undefined, true);
+});
 $('npFav').addEventListener('click', () => toggleFavorite());
 $('npMore').addEventListener('click', () => state.currentId && trackMenu(state.currentId));
 $('trackMenuBtn').addEventListener('click', () => np.menu());
@@ -1204,8 +1248,8 @@ const settingsView = new SettingsView($('screen-settings'), $('screen-sub'), {
   back,
   home: () => showTab('home'),
   onPref: (key) => {
-    npViz.lowPower = prefs.performance;
-    if (views.intelligence.viz) views.intelligence.viz.lowPower = prefs.performance;
+    if (['performance', 'fx', 'scene', 'density', 'immersive', 'glow', 'reset'].includes(key)) applyVisualPrefs();
+    if (key === 'strip') setStripMode(prefs.strip);
     if (key === 'processing') {
       engine.enabled = prefs.processing || engine.active;
       audio.sync();
@@ -1224,6 +1268,40 @@ const np = new NowPlaying({
   onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
 });
 
+/* ---------- Expérience visuelle du lecteur ---------- */
+
+const scene = new SceneRenderer($('npScene'), $('npSceneGL'), {
+  features, loop,
+  anchor: () => (lyricsOn ? null : artWrap.getBoundingClientRect()),
+  settings: () => ({ glow: prefs.glow / 100, density: prefs.density, perf: prefs.performance, tint: np.currentTint }),
+});
+scene.setMode(prefs.scene);
+const ambient = new AmbientDriver($('player'), features, loop);
+let disposeTimer = 0;
+
+function startPlayerFx() {
+  clearTimeout(disposeTimer);
+  if (vizMode !== 'off') npViz.start();
+  if (prefs.fx) {
+    ambient.start();
+    if (prefs.scene !== 'off') scene.start();
+  }
+}
+function stopPlayerFx() {
+  npViz.stop();
+  scene.stop();
+  ambient.stop();
+  // Libère le contexte WebGL si le lecteur reste fermé
+  disposeTimer = setTimeout(() => { if (!overlayStack.includes('player')) scene.dispose(); }, 30000);
+}
+function applyVisualPrefs() {
+  loop.lowPower = prefs.performance;
+  npViz.lowPower = prefs.performance;
+  if (views.intelligence?.viz) views.intelligence.viz.lowPower = prefs.performance;
+  if (scene.mode !== prefs.scene) scene.setMode(prefs.scene);
+  if (overlayStack.includes('player')) { stopPlayerFx(); startPlayerFx(); }
+}
+
 views.intelligence = new IntelligenceView($('intelligence'), {
   engine, detector, toast, openOverlay,
   close: closeOverlay,
@@ -1231,16 +1309,65 @@ views.intelligence = new IntelligenceView($('intelligence'), {
   hasTrack: () => !!state.currentId,
   perf: () => prefs.performance,
 });
-views.eq = new EqView($('eq'), { engine, close: closeOverlay, sheet: openSheet, toast });
+views.eq = new EqView($('eq'), { engine, close: closeOverlay, sheet: openSheet, toast, features, loop });
 
 /* ======================= Démarrage ======================= */
 
+/* ---------- Écran de démarrage cinématique ---------- */
+
+const splashAnimated = prefs.animations && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let splashFxStop = null;
+
+/** Particules lumineuses autour du logo (s'arrêtent avec l'écran de démarrage). */
+function runSplashFx() {
+  const c = $('splashFx');
+  if (!c || !splashAnimated) return;
+  const g = c.getContext('2d');
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const logo = document.querySelector('.splash-logo');
+  let raf = 0;
+  const t0 = performance.now();
+  const parts = Array.from({ length: prefs.performance ? 40 : 80 }, () => ({
+    a: Math.random() * Math.PI * 2, r: 60 + Math.random() * 140, s: (Math.random() - 0.5) * 0.5,
+    z: 0.4 + Math.random() * 0.6, ph: Math.random() * 6, out: 4 + Math.random() * 14,
+  }));
+  const stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random() * 0.6, ph: Math.random() * 6 }));
+  const frame = (now) => {
+    raf = requestAnimationFrame(frame);
+    const t = (now - t0) / 1000;
+    const w = c.width = innerWidth * dpr, h = c.height = innerHeight * dpr;
+    const r = logo.getBoundingClientRect();
+    const cx = (r.left + r.width / 2) * dpr, cy = (r.top + r.height / 2) * dpr;
+    const appear = Math.min(1, Math.max(0, (t - 0.35) / 0.8));
+    g.globalCompositeOperation = 'lighter';
+    for (const st of stars) {
+      g.fillStyle = `rgba(255,255,255,${(0.25 + 0.25 * Math.sin(t * 2 + st.ph)) * appear})`;
+      g.fillRect(st.x * w, st.y * h, dpr, dpr);
+    }
+    for (const p of parts) {
+      const ang = p.a + t * p.s;
+      const rad = (p.r + t * p.out) * dpr;
+      const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad * 0.62;
+      const a = appear * p.z * (0.55 + 0.45 * Math.sin(t * 3 + p.ph));
+      const grd = g.createRadialGradient(x, y, 0, x, y, 3.2 * dpr * p.z);
+      grd.addColorStop(0, `rgba(160,220,255,${a})`);
+      grd.addColorStop(1, 'rgba(120,80,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(x - 4 * dpr, y - 4 * dpr, 8 * dpr, 8 * dpr);
+    }
+  };
+  raf = requestAnimationFrame(frame);
+  splashFxStop = () => cancelAnimationFrame(raf);
+}
+runSplashFx();
+
 function hideSplash() {
   const s = $('splash');
-  if (!s) return;
+  if (!s || s.classList.contains('gone')) return;
   s.classList.add('gone');
-  setTimeout(() => s.remove(), 700);
+  setTimeout(() => { splashFxStop?.(); s.remove(); }, 650);
 }
+$('splash')?.addEventListener('click', hideSplash); // toucher pour passer
 
 (async function init() {
   const t0 = performance.now();
@@ -1266,7 +1393,8 @@ function hideSplash() {
     if (!state.queue.length) state.queue = sortedTracks('recent').map((t) => t.id);
   } else renderNowPlaying();
 
-  const minSplash = prefs.animations ? 1700 : 300;
+  // Durée de l'animation (≈ 2,2 s), jamais plus : la bibliothèque est déjà prête derrière
+  const minSplash = splashAnimated ? 2200 : 300;
   setTimeout(hideSplash, Math.max(0, minSplash - (performance.now() - t0)));
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

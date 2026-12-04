@@ -1,7 +1,7 @@
 // Écrans « SIMBA Sound Intelligence » et « Égaliseur Avancé » + détection du genre.
 
 import { sound, saveSound, resetSound, PRESETS, FREQ_LABELS } from './audio.js';
-import { Visualizer } from './visualizer.js';
+import { Visualizer, css, fitCanvas } from './visualizer.js';
 import { I } from './icons.js';
 import { esc } from './util.js';
 
@@ -287,8 +287,54 @@ export class EqView {
     this.api.toast(existing ? `Profil « ${name} » mis à jour` : `Profil « ${name} » enregistré`);
   }
 
-  show() { this.render(); }
-  hide() {}
+  show() {
+    this.visible = true;
+    this.render();
+    if (this.api.loop && !this.unsub) this.unsub = this.api.loop.add((t, dt) => this.drawMeter(t, dt));
+  }
+  hide() { this.visible = false; this.unsub?.(); this.unsub = null; }
+
+  /** Égaliseur visuel : activité réellement mesurée (FFT) aux 9 fréquences, basses / médiums / aigus, puissance. */
+  drawMeter(t, dt) {
+    const c = this.root.querySelector('.eq-meter');
+    if (!c || !this.api.features) return;
+    const fx = this.api.features.update(t, dt);
+    const { w, h, dpr } = fitCanvas(c, 2);
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    this.peaks ||= new Float32Array(9);
+    const n = 9, col = w / n;
+    const v = css('--violet', '#8a3dff'), b = css('--blue', '#3b6dff'), cy = css('--cyan', '#3cc8ff');
+    const grad = g.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0, v); grad.addColorStop(0.5, b); grad.addColorStop(1, cy);
+    for (let i = 0; i < n; i++) {
+      const lv = Math.min(1, fx.bands[i] * 1.15);
+      this.peaks[i] = Math.max(lv, this.peaks[i] - dt * 0.4);
+      const x = col * i + col * 0.3, bw = col * 0.4;
+      // fond
+      g.fillStyle = 'rgba(255,255,255,0.05)';
+      g.beginPath(); g.roundRect ? g.roundRect(x, 0, bw, h, bw / 2) : g.rect(x, 0, bw, h); g.fill();
+      // niveau mesuré
+      const lh = Math.max(2 * dpr, lv * h);
+      g.fillStyle = grad;
+      g.shadowColor = cy; g.shadowBlur = 8 * dpr * lv;
+      g.beginPath(); g.roundRect ? g.roundRect(x, h - lh, bw, lh, bw / 2) : g.rect(x, h - lh, bw, lh); g.fill();
+      g.shadowBlur = 0;
+      // pic maintenu
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.fillRect(x, h - this.peaks[i] * h - 1.5 * dpr, bw, 1.5 * dpr);
+    }
+    const set = (sel, val) => { const el = this.root.querySelector(sel); if (el) el.style.width = `${Math.round(Math.min(1, val) * 100)}%`; };
+    set('[data-m="bass"]', fx.bass * 1.2);
+    set('[data-m="mid"]', fx.mid * 1.5);
+    set('[data-m="treble"]', fx.treble * 2);
+    const pw = Math.max(0, Math.min(1, (fx.db + 48) / 48));
+    set('[data-m="power"]', pw);
+    const dbEl = this.root.querySelector('.eq-db');
+    const label = fx.live ? `${fx.db > -90 ? Math.round(fx.db) : '−∞'} dB` : 'en attente';
+    if (dbEl && dbEl.textContent !== label) dbEl.textContent = label;
+    this.root.querySelector('.eq-live')?.classList.toggle('idle', !fx.live);
+  }
 
   render() {
     const name = this.profileName();
@@ -315,6 +361,18 @@ export class EqView {
       </header>
 
       <button class="profile-select" data-profile><span>Profil :</span><strong>${esc(name)}</strong>${I.down}</button>
+
+      <section class="eq-live" aria-label="Activité mesurée">
+        <div class="eq-live-head"><span>Activité mesurée</span><small>niveaux réels du son, pas les réglages</small><b class="eq-db">en attente</b></div>
+        <canvas class="eq-meter" aria-hidden="true"></canvas>
+        <div class="eq-mini">
+          <div><span>Basses</span><i><b data-m="bass"></b></i></div>
+          <div><span>Médiums</span><i><b data-m="mid"></b></i></div>
+          <div><span>Aigus</span><i><b data-m="treble"></b></i></div>
+          <div><span>Puissance</span><i><b data-m="power" class="pw"></b></i></div>
+        </div>
+        <p class="eq-idle">Lance la lecture pour voir l’activité du son (nécessite le Traitement audio SIMBA).</p>
+      </section>
 
       <div class="eq-panel${on ? '' : ' eq-off'}">
       <div class="eq-bands">
