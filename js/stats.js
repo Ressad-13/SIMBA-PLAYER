@@ -138,6 +138,50 @@ function aggregate(period, offset = 0) {
   };
 }
 
+/** Données de la rétrospective d'une année. */
+export function recapData(year = new Date().getFullYear()) {
+  flush();
+  data = load();
+  const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const tracks = new Map(), months = new Array(12).fill(0), weekdays = new Array(7).fill(0);
+  let total = 0, plays = 0, bestDay = null, bestDaySec = 0, activeDays = 0;
+  for (const [k, day] of Object.entries(data.days)) {
+    if (!k.startsWith(`${year}-`)) continue;
+    const d = new Date(`${k}T12:00:00`);
+    let daySec = 0;
+    for (const [id, e] of Object.entries(day)) {
+      daySec += e.s; plays += e.p;
+      const a = tracks.get(id) || { id, t: e.t, a: e.a, s: 0, p: 0 };
+      a.s += e.s; a.p += e.p; tracks.set(id, a);
+    }
+    total += daySec;
+    months[d.getMonth()] += daySec;
+    weekdays[d.getDay()] += daySec;
+    if (daySec >= 60) activeDays++;
+    if (daySec > bestDaySec) { bestDaySec = daySec; bestDay = d; }
+  }
+  const artists = new Map();
+  for (const t of tracks.values()) {
+    const a = artists.get(t.a) || { a: t.a, s: 0, p: 0, top: t };
+    a.s += t.s; a.p += t.p; if (t.s > a.top.s) a.top = t;
+    artists.set(t.a, a);
+  }
+  const m = months.indexOf(Math.max(...months));
+  const w = weekdays.indexOf(Math.max(...weekdays));
+  return {
+    year, total, plays, activeDays,
+    distinct: [...tracks.values()].filter((t) => t.s >= 30).length,
+    artistsCount: [...artists.values()].filter((a) => a.s >= 30).length,
+    topTracks: [...tracks.values()].sort((x, y) => y.s - x.s).slice(0, 5),
+    topArtists: [...artists.values()].sort((x, y) => y.s - x.s).slice(0, 5),
+    bestMonth: total ? MONTHS[m] : null,
+    bestWeekday: total ? DAYS[w] : null,
+    bestDay: bestDay ? `${bestDay.getDate()} ${MONTHS[bestDay.getMonth()]}` : null,
+    bestDaySec,
+  };
+}
+
 /* ---------- Écran ---------- */
 
 import { esc, fmtDur } from './util.js';
@@ -156,6 +200,7 @@ export class StatsView {
       if (e.target.closest('[data-search]')) api.search();
       const t = e.target.closest('[data-play]');
       if (t) api.play(t.dataset.play);
+      if (e.target.closest('[data-recap]')) api.recap?.();
     });
   }
 
@@ -202,6 +247,12 @@ export class StatsView {
           <circle cx="50" cy="50" r="${R}" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(ratio, cur.total ? 0.04 : 0))}"/>
         </svg>
       </section>
+
+      <button class="recap-card" data-recap>
+        <span class="rc-ic">${I.sparkles}</span>
+        <span><strong>Ta rétrospective ${new Date().getFullYear()}</strong><small>Ton année en musique, en quelques écrans</small></span>
+        <span class="chev">${I.chevron}</span>
+      </button>
 
       <h2 class="st-title">Top Artistes</h2>
       <ol class="card st-list">

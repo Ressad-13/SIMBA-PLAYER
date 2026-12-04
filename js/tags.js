@@ -1,5 +1,5 @@
 // Lecture des métadonnées : ID3v2 (MP3), MP4/M4A, FLAC.
-// Renvoie { title, artist, album, genre, picture: Blob|null, rg: dB|null }.
+// Renvoie { title, artist, album, genre, picture: Blob|null, rg: dB|null, lyrics: texte|undefined }.
 
 const ID3_GENRES = ['Blues', 'Classic Rock', 'Country', 'Dance', 'Disco', 'Funk', 'Grunge', 'Hip-Hop', 'Jazz', 'Metal',
   'New Age', 'Oldies', 'Other', 'Pop', 'R&B', 'Rap', 'Reggae', 'Rock', 'Techno', 'Industrial', 'Alternative', 'Ska',
@@ -79,11 +79,19 @@ async function id3(blob) {
       case 'TPE1': case 'TP1': out.artist = text().split('\0')[0]; break;
       case 'TALB': case 'TAL': out.album = text(); break;
       case 'TCON': case 'TCO': out.genre = cleanGenre(text()); break;
+      case 'USLT': case 'ULT': {
+        // enc, langue (3), description terminée par zéro, puis le texte
+        const e = termEnd(body, 4, enc);
+        const txt = decodeText(body.subarray(e + (enc === 1 || enc === 2 ? 2 : 1)), enc).trim();
+        if (txt && !out.lyrics) out.lyrics = txt;
+        break;
+      }
       case 'TXXX': case 'TXX': {
         const e = termEnd(body, 1, enc);
         const desc = decodeText(body.subarray(1, e), enc).toUpperCase();
         const val = decodeText(body.subarray(e + (enc === 1 || enc === 2 ? 2 : 1)), enc);
         if (desc === 'REPLAYGAIN_TRACK_GAIN') out.rg = parseRg(val);
+        else if (['LYRICS', 'UNSYNCEDLYRICS', 'SYNCEDLYRICS', 'USLT'].includes(desc) && val.trim() && !out.lyrics) out.lyrics = val.trim();
         break;
       }
       case 'APIC': case 'PIC': {
@@ -157,6 +165,7 @@ async function mp4(blob) {
       else if (type === '\xa9ART' || (type === 'aART' && !out.artist)) out.artist = str();
       else if (type === '\xa9alb') out.album = str();
       else if (type === '\xa9gen') out.genre = str();
+      else if (type === '\xa9lyr') out.lyrics = str();
       else if (type === 'gnre' && val.length >= 2) out.genre ||= ID3_GENRES[((val[0] << 8) | val[1]) - 1] || '';
       else if (type === 'covr' && !out.picture) out.picture = new Blob([val.slice()], { type: flags === 14 ? 'image/png' : 'image/jpeg' });
     } else if (type === '----') {
@@ -195,6 +204,7 @@ async function flac(blob) {
           else if (k === 'ARTIST' && !out.artist) out.artist = v;
           else if (k === 'ALBUM') out.album = v;
           else if (k === 'GENRE') out.genre = v;
+          else if ((k === 'LYRICS' || k === 'UNSYNCEDLYRICS' || k === 'SYNCEDLYRICS') && !out.lyrics) out.lyrics = v;
           else if (k === 'REPLAYGAIN_TRACK_GAIN') out.rg = parseRg(v);
         }
       } else {
