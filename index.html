@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08090d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>SIMBA PLAYER</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">S</span><span>SIMBA</span></div>
+    <button id="importButton" class="import-button">＋ Importer</button>
+    <input id="fileInput" type="file" accept="audio/*" multiple hidden>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">YOUR MUSIC. YOUR RULES.</p>
+      <h1>Feel the<br><span>sound.</span></h1>
+      <p class="sub">Toute ta musique. Un seul univers.</p>
+    </section>
+
+    <section class="library">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">COLLECTION PERSONNELLE</p>
+          <h2>Ma bibliothèque</h2>
+        </div>
+        <span id="trackCount">0 TITRES</span>
+      </div>
+      <div id="trackList" class="track-list">
+        <div class="empty">
+          <div class="empty-icon">♫</div>
+          <h3>Ta musique commence ici</h3>
+          <p>Importe tes fichiers audio depuis l’application Fichiers.</p>
+          <button id="emptyImport" class="primary-button">Importer ma musique</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sound-card">
+      <div>
+        <p class="eyebrow">SIMBA SOUND INTELLIGENCE</p>
+        <h2>Ton son. Ton contrôle.</h2>
+        <p>Explore les réglages audio et les profils sonores.</p>
+      </div>
+      <button id="studioButton" class="round-button">↗</button>
+    </section>
+  </main>
+
+  <section class="player">
+    <div class="now-playing">
+      <div id="cover" class="cover">S</div>
+      <div class="track-info">
+        <strong id="currentTitle">Aucun titre</strong>
+        <span id="currentArtist">Importe ta musique</span>
+      </div>
+      <button id="favoriteButton" class="icon-button" aria-label="Favori">♡</button>
+    </div>
+    <div class="progress-wrap">
+      <input id="progress" type="range" min="0" max="100" value="0">
+      <div class="time-row">
+        <span id="currentTime">0:00</span>
+        <span id="duration">0:00</span>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="shuffleButton" class="icon-button" aria-label="Aléatoire">⤨</button>
+      <button id="previousButton" class="icon-button" aria-label="Précédent">|◀</button>
+      <button id="playButton" class="play-button" aria-label="Lecture">▶</button>
+      <button id="nextButton" class="icon-button" aria-label="Suivant">▶|</button>
+      <button id="repeatButton" class="icon-button" aria-label="Répéter">↻</button>
+    </div>
+  </section>
+
+  <audio id="audio" preload="metadata"></audio>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
