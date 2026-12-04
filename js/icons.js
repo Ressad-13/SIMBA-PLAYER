@@ -40,6 +40,8 @@ export const I = {
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>'),
   palette: svg('<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a2.5 2.5 0 0 1 0-5h2a3 3 0 0 0 3-3"/>'),
   dolby: svg('<path d="M3 5h4a7 7 0 0 1 0 14H3zM21 5h-4a7 7 0 0 0 0 14h4z"/>', { fill: 'currentColor', w: 0 }),
+  power: svg('<path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>', { w: 2.4 }),
+  save: svg('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>'),
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   bolt: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', { fill: 'currentColor', w: 0 }),
   // Tuiles néon de la bibliothèque

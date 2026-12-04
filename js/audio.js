@@ -24,12 +24,14 @@ const DEFAULTS = {
   bass: 0, treble: 0, balance: 0,
   chips: { bassBoost: false, vocal: false, dynamic: false },
   crossfade: true, replaygain: true, normalize: false,
+  eqOn: true,                // interrupteur avant / après
+  custom: [],                // profils enregistrés : { id, name, bands, bass, treble }
 };
 
 export const sound = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s) return { ...DEFAULTS, ...s, chips: { ...DEFAULTS.chips, ...s.chips }, bands: s.bands?.length === 9 ? s.bands : [...DEFAULTS.bands] };
+    if (s) return { ...DEFAULTS, ...s, chips: { ...DEFAULTS.chips, ...s.chips }, bands: s.bands?.length === 9 ? s.bands : [...DEFAULTS.bands], custom: Array.isArray(s.custom) ? s.custom : [] };
   } catch { /* ignore */ }
   return structuredClone(DEFAULTS);
 })();
@@ -38,7 +40,8 @@ export function saveSound() {
   try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch { /* ignore */ }
 }
 export function resetSound() {
-  Object.assign(sound, structuredClone(DEFAULTS));
+  const custom = sound.custom; // les profils enregistrés sont conservés
+  Object.assign(sound, structuredClone(DEFAULTS), { custom });
   saveSound();
 }
 
@@ -111,9 +114,10 @@ export class Engine {
   apply() {
     if (!this.ctx) return;
     const pure = sound.mode === 'pure';
-    this.bands.forEach((b, i) => this.set(b.gain, pure ? 0 : sound.bands[i]));
-    this.set(this.bassF.gain, pure ? 0 : sound.bass);
-    this.set(this.trebleF.gain, pure ? 0 : sound.treble);
+    const eq = !pure && sound.eqOn !== false;
+    this.bands.forEach((b, i) => this.set(b.gain, eq ? sound.bands[i] : 0));
+    this.set(this.bassF.gain, eq ? sound.bass : 0);
+    this.set(this.trebleF.gain, eq ? sound.treble : 0);
     this.set(this.boostF.gain, !pure && sound.chips.bassBoost ? 6 : 0);
     this.set(this.vocalF.gain, !pure && sound.chips.vocal ? 4.5 : 0);
     if (this.pan) this.set(this.pan.pan, sound.balance);
@@ -130,7 +134,7 @@ export class Engine {
       this.set(this.makeup.gain, 1);
     }
     // Marge pour éviter la saturation quand on booste
-    const boost = pure ? 0 : Math.max(0, ...sound.bands, sound.bass, sound.treble) + (sound.chips.bassBoost ? 3 : 0);
+    const boost = (eq ? Math.max(0, ...sound.bands, sound.bass, sound.treble) : 0) + (!pure && sound.chips.bassBoost ? 3 : 0);
     const rg = !pure && sound.replaygain ? this.trackGain : 0;
     this.set(this.pre.gain, dbToGain(Math.min(rg, 6) - boost * 0.5));
   }

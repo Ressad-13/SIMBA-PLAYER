@@ -533,6 +533,23 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
   box-shadow: 0 0 12px var(--cyan);
 }
 
+.band-val {
+  position: absolute; left: 50%; bottom: calc(var(--v, .5) * 100% + 10px);
+  transform: translateX(-50%) scale(.6); opacity: 0;
+  padding: 3px 6px; border-radius: 8px;
+  font-size: 11px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--blue) 70%, #0b0e2c); border: 1px solid var(--cyan);
+  box-shadow: 0 0 10px var(--glow-c);
+  pointer-events: none; transition: opacity .15s, transform .15s;
+}
+.band-track.dragging .band-val, .band-track:focus-visible .band-val { opacity: 1; transform: translateX(-50%) scale(1); }
+.eq-panel { transition: opacity .25s, filter .25s; }
+.eq-panel.eq-off { opacity: .35; filter: saturate(.2); }
+.power-btn {
+  width: 40px; height: 40px; padding: 10px; border-radius: 50%;
+  color: var(--muted); border: 1px solid rgba(255, 255, 255, .18);
+}
+.power-btn.on { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 70%, transparent); box-shadow: 0 0 14px var(--glow-c), inset 0 0 8px var(--glow-c); }
 .knobs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 22px; }
 .knob-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .knob-wrap strong { font-size: 14px; margin-top: 8px; }

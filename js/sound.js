@@ -212,10 +212,19 @@ export class EqView {
     this.root = root;
     this.api = api;
     root.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-close],[data-profile],[data-reset]');
+      const t = e.target.closest('[data-close],[data-profile],[data-reset],[data-power]');
       if (!t) return;
       if ('close' in t.dataset) api.close();
       if ('profile' in t.dataset) this.pickProfile();
+      if ('power' in t.dataset) {
+        sound.eqOn = sound.eqOn === false;
+        api.engine.ensure(); api.engine.resume();
+        saveSound(); api.engine.apply();
+        this.root.querySelector('.power-btn').classList.toggle('on', sound.eqOn);
+        this.root.querySelector('.power-btn').setAttribute('aria-pressed', sound.eqOn);
+        this.root.querySelector('.eq-panel').classList.toggle('eq-off', !sound.eqOn);
+        api.toast(sound.eqOn ? 'Égaliseur activé' : 'Égaliseur désactivé · son original');
+      }
       if ('reset' in t.dataset) {
         resetSound(); api.engine.apply(); this.render();
         api.toast('Égaliseur réinitialisé');
@@ -229,27 +238,61 @@ export class EqView {
     });
   }
 
+  profileName() {
+    if (sound.profile === 'custom') return 'Personnalisé';
+    if (sound.profile?.startsWith('u:')) return sound.custom.find((c) => `u:${c.id}` === sound.profile)?.name || 'Personnalisé';
+    return PRESETS[sound.profile]?.name || 'Neutre';
+  }
+
   pickProfile() {
-    const items = Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.name, active: sound.profile === id }));
-    if (sound.profile === 'custom') items.push({ id: 'custom', label: 'Personnalisé', active: true });
+    const items = Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.name, icon: 'wave', active: sound.profile === id }));
+    for (const c of sound.custom) items.push({ id: `u:${c.id}`, label: c.name, sub: 'Mon profil', icon: 'heartFill', active: sound.profile === `u:${c.id}` });
+    if (sound.profile === 'custom') items.push({ id: 'custom', label: 'Personnalisé', sub: 'Réglage en cours (non enregistré)', icon: 'gear', active: true });
+    items.push({ id: '__save', label: 'Enregistrer le réglage actuel…', icon: 'save' });
+    if (sound.profile?.startsWith('u:')) items.push({ id: '__del', label: `Supprimer « ${this.profileName()} »`, icon: 'trash', danger: true });
     this.api.sheet({
       title: 'Profil sonore',
       items,
       onPick: (id) => {
         if (id === 'custom') return;
+        if (id === '__save') return this.saveProfile();
+        if (id === '__del') {
+          sound.custom = sound.custom.filter((c) => `u:${c.id}` !== sound.profile);
+          sound.profile = 'custom';
+          saveSound(); this.render();
+          this.api.toast('Profil supprimé');
+          return;
+        }
+        const user = sound.custom.find((c) => `u:${c.id}` === id);
+        const src = user || PRESETS[id];
         sound.profile = id;
-        sound.bands = [...PRESETS[id].bands];
+        sound.bands = [...src.bands];
+        if (user) { sound.bass = user.bass; sound.treble = user.treble; }
         sound.mode = 'manual';
+        sound.eqOn = true;
         saveSound(); this.api.engine.ensure(); this.api.engine.apply(); this.render();
       },
     });
+  }
+
+  saveProfile() {
+    const name = prompt('Nom de ton profil', sound.profile?.startsWith('u:') ? this.profileName() : 'Mon profil')?.trim();
+    if (!name) return;
+    const existing = sound.custom.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    const data = { name, bands: [...sound.bands], bass: sound.bass, treble: sound.treble };
+    if (existing) Object.assign(existing, data);
+    else sound.custom.push({ id: Date.now().toString(36), ...data });
+    sound.profile = `u:${(existing || sound.custom.at(-1)).id}`;
+    saveSound(); this.render();
+    this.api.toast(existing ? `Profil « ${name} » mis à jour` : `Profil « ${name} » enregistré`);
   }
 
   show() { this.render(); }
   hide() {}
 
   render() {
-    const name = sound.profile === 'custom' ? 'Personnalisé' : PRESETS[sound.profile]?.name || 'Neutre';
+    const name = this.profileName();
+    const on = sound.eqOn !== false;
     const knob = (key, label, min, max, fmt) => {
       const v = sound[key];
       const frac = (v - min) / (max - min);
@@ -268,17 +311,18 @@ export class EqView {
       <header class="ov-head">
         <button class="circle-btn" data-close aria-label="Retour">${I.back}</button>
         <div class="ov-title"><span class="h">Égaliseur Avancé</span></div>
-        <span class="head-spacer"></span>
+        <button class="power-btn${on ? ' on' : ''}" data-power aria-pressed="${on}" aria-label="Activer l’égaliseur">${I.power}</button>
       </header>
 
       <button class="profile-select" data-profile><span>Profil :</span><strong>${esc(name)}</strong>${I.down}</button>
 
+      <div class="eq-panel${on ? '' : ' eq-off'}">
       <div class="eq-bands">
         ${sound.bands.map((v, i) => `
           <div class="band">
             <div class="band-track" data-band="${i}" role="slider" tabindex="0" aria-label="${FREQ_LABELS[i]} Hz"
                  aria-valuemin="-12" aria-valuemax="12" aria-valuenow="${v}" style="--v:${(v + 12) / 24}">
-              <i class="band-fill"></i><i class="band-thumb"></i>
+              <i class="band-fill"></i><i class="band-thumb"></i><b class="band-val">${fmtDb(v)}</b>
             </div>
             <span>${FREQ_LABELS[i]}</span>
           </div>`).join('')}
@@ -288,6 +332,7 @@ export class EqView {
         ${knob('bass', 'Basses', -12, 12, dB)}
         ${knob('treble', 'Aigus', -12, 12, dB)}
         ${knob('balance', 'Balance', -1, 1, (v) => v.toFixed(1))}
+      </div>
       </div>
 
       <section class="card toggles">
@@ -302,7 +347,6 @@ export class EqView {
 
   bindDrags() {
     const { engine } = this.api;
-    const profileLabel = this.root.querySelector('.profile-select strong');
     // Bandes verticales
     this.root.querySelectorAll('[data-band]').forEach((el) => {
       const i = +el.dataset.band;
@@ -310,9 +354,9 @@ export class EqView {
         const r = el.getBoundingClientRect();
         const frac = 1 - Math.min(1, Math.max(0, (y - r.top) / r.height));
         this.setBand(el, i, Math.round((frac * 24 - 12) * 2) / 2);
-        profileLabel.textContent = 'Personnalisé';
       };
-      drag(el, (e) => setFromY(e.clientY));
+      drag(el, (e) => setFromY(e.clientY), () => el.classList.remove('dragging'));
+      el.addEventListener('pointerdown', () => el.classList.add('dragging'));
       el.addEventListener('dblclick', () => this.setBand(el, i, 0));
       el.addEventListener('keydown', (e) => {
         const d = { ArrowUp: 0.5, ArrowDown: -0.5 }[e.key];
@@ -345,6 +389,10 @@ export class EqView {
     sound.mode = 'manual';
     el.style.setProperty('--v', (v + 12) / 24);
     el.setAttribute('aria-valuenow', v);
+    el.querySelector('.band-val').textContent = fmtDb(v);
+    if (sound.eqOn === false) { sound.eqOn = true; this.root.querySelector('.power-btn')?.classList.add('on'); this.root.querySelector('.eq-panel')?.classList.remove('eq-off'); }
+    const label = this.root.querySelector('.profile-select strong');
+    if (label) label.textContent = 'Personnalisé';
     saveSound(); this.api.engine.apply();
   }
 
@@ -361,14 +409,16 @@ export class EqView {
 }
 
 /** Glisser au doigt / à la souris. cb(event, isFirst) */
-function drag(el, cb) {
+const fmtDb = (v) => `${v > 0 ? '+' : ''}${Number.isInteger(v) ? v : v.toFixed(1)}`;
+
+function drag(el, cb, onEnd) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
     cb(e, true);
     if (el.dataset.band) cb(e, false);
     const move = (ev) => cb(ev, false);
-    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    const up = () => { onEnd?.(); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
