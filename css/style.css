@@ -1427,3 +1427,11 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .capsule small { display: block; margin-top: 8px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--cyan); }
 .capsule strong, .capsule span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .capsule span { color: var(--muted); font-size: 12px; }
+
+/* Test Bluetooth guidé (v22) */
+.bt-step { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .06); font-size: 13px; line-height: 1.35; }
+.bt-btns { display: flex; gap: 6px; flex: none; }
+.bt-btns button { width: 36px; height: 32px; border-radius: 10px; font-weight: 800; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: #c9cce8; }
+.bt-btns button.on.ok { background: color-mix(in srgb, var(--green) 30%, transparent); border-color: var(--green); color: #fff; }
+.bt-btns button.on.ko { background: rgba(255, 90, 110, .25); border-color: #ff6b7d; color: #fff; }
+.bt-test .btn-pair { margin-top: 12px; }

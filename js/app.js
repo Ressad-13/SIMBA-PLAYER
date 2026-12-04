@@ -12,6 +12,7 @@ import { parseLyrics, lineAt, matchLyricsFile } from './lyrics.js';
 import { openRecap } from './recap.js';
 import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
+import { AudioRoute } from './route.js';
 import { SmartCrossfade } from './crossfade.js';
 import { Analyzer, autoGainFor, suggestNext } from './dj.js';
 import { ToolsView } from './tools.js';
@@ -69,6 +70,7 @@ let engineDown = false;
 audio.wantsNative = () => (document.hidden || !prefs.processing || engineDown) && engine.active;
 audio.useMirror = () => engine.active;
 engine.onState = (st) => {
+  if (engine.refreshing) return; // redémarrage volontaire de la sortie (changement d'écouteurs)
   bgLog(`moteur audio : ${st}${document.hidden ? ' (masquée)' : ''}`);
   if (st === 'running') {
     // Le moteur est reparti : retour sur SIMBA Sound
@@ -87,12 +89,28 @@ engine.onState = (st) => {
     }
   }, 500);
 };
-// Branchement / débranchement d'écouteurs (Bluetooth, filaires) : relance du moteur et resynchronisation
-navigator.mediaDevices?.addEventListener?.('devicechange', () => {
-  bgLog('🎧 changement d’appareil audio');
-  if (!engine.active) return;
-  engine.resume();
-  setTimeout(() => { if (engine.ctx.state === 'running' && engineDown) { engineDown = false; } audio.sync(); }, 400);
+// Écouteurs sans fil / filaires : iOS choisit la sortie, SIMBA suit (voir route.js).
+const route = new AudioRoute({
+  engine, audio, fxEl: fxAudio,
+  isPlaying: () => !audio.paused,
+  // Le moteur ne produit plus de son : la musique passe tout de suite sur le lecteur natif d'iOS
+  // (qui suit toujours la sortie choisie par le système), puis on tente de relancer le moteur.
+  onStall: () => {
+    engineDown = true;
+    audio.sync();
+    setTimeout(() => { if (!document.hidden) engine.refreshOutput(); }, 800);
+  },
+  onRecover: () => { if (engineDown) { engineDown = false; bgLog('retour SIMBA Sound'); audio.sync(); } },
+  onChange: () => {
+    remote.refresh();
+    if (!engine.active || document.hidden) return;
+    // Rouvre la sortie du moteur sur l'appareil choisi par iOS (évite le son bloqué sur le haut-parleur)
+    engine.refreshOutput().then((ok) => {
+      bgLog(`sortie SIMBA rouverte : ${ok ? 'OK' : 'échec → lecteur natif'}`);
+      if (!ok && !audio.paused) { engineDown = true; audio.sync(); }
+      else if (ok && engineDown) { engineDown = false; audio.sync(); }
+    });
+  },
 });
 function onVisibility() {
   if (state.currentId) bgLog(`${document.hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
@@ -103,6 +121,7 @@ function onVisibility() {
   });
 }
 document.addEventListener('visibilitychange', onVisibility);
+document.addEventListener('visibilitychange', () => { if (document.hidden && voice?.listening) voice.stop(); });
 addEventListener('pagehide', onVisibility);
 addEventListener('pageshow', onVisibility);
 engine.enabled = prefs.processing;
@@ -849,6 +868,12 @@ function load(id) {
 }
 
 async function play(id) {
+  // Commande « lecture » reçue écran verrouillé (AirPods, écran de verrouillage) : le lecteur natif
+  // joue, on ne touche pas au moteur (suspendu par iOS en arrière-plan)
+  if (id == null && document.hidden && audio.getAttribute('src')) {
+    try { await audio.play(); } catch (e) { bgLog(`lecture refusée (arrière-plan) : ${e.name}`); }
+    return;
+  }
   if (id != null && id !== state.currentId) {
     if (state.currentId) state.history.push(state.currentId);
     if (!load(id)) return;
@@ -862,7 +887,7 @@ async function play(id) {
   engine.ensure();
   engine.resume();
   if (engine.active && !xf.ready) xf.attach();
-  if (xf.ready && sound.crossfade) xf.unlock();
+  if (xf.ready && sound.crossfade && !document.hidden) xf.unlock();
   if (engine.active) {
     if (xfResume != null) engine.fadeTo(1, 0.05);
     else if (sound.crossfade && audio.currentTime < 0.5) { engine.fade.gain.value = 0; engine.fadeTo(1, 1.6); } else engine.fadeTo(1, 0.05);
@@ -1096,14 +1121,7 @@ function renderNowPlaying() {
     $('miniTitle').textContent = t.title;
     $('miniArtist').textContent = t.artist;
     document.title = `${t.title} · SIMBA`;
-    if ('mediaSession' in navigator) {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: t.title, artist: t.artist, album: t.album || 'SIMBA PLAYER',
-          artwork: [{ src: new URL(artFor(t.id), location.href).href, sizes: '512x512' }],
-        });
-      } catch { /* ignore */ }
-    }
+    remote.meta(t);
   } else document.title = 'SIMBA PLAYER';
   renderPlayState();
   if (overlayStack.includes('player')) renderPlayer();
@@ -1243,7 +1261,7 @@ function renderPlayState() {
   if (playing) {
     document.querySelectorAll(`.t-row[data-id="${state.currentId}"] .t-meta`).forEach((m) => m.insertAdjacentHTML('afterend', '<span class="t-eq"><i></i><i></i><i></i></span>'));
   }
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  remote.state();
 }
 
 function renderModes() {
@@ -1392,14 +1410,60 @@ audio.addEventListener('error', () => {
   if (audio.getAttribute('src')) toast('Format non pris en charge sur cet appareil');
 });
 
-if ('mediaSession' in navigator) {
+/* ---------- Commandes système : AirPods, écouteurs, écran verrouillé, Centre de contrôle ---------- */
+// Media Session API : iOS transmet ici les boutons des écouteurs (AirPods : 1 appui = lecture/pause,
+// 2 = suivant, 3 = précédent) et ceux de l'écran verrouillé. On ne déclare PAS seekforward /
+// seekbackward : sur iOS ils remplaceraient les boutons « suivant / précédent » par ±10 s.
+const remote = {
+  ok: 'mediaSession' in navigator,
+  art: new Map(), // id → pochette en data: URL (l'écran verrouillé n'affiche pas toujours les URL blob:)
+  meta(t) {
+    if (!this.ok || !t) return;
+    const set = (src, type) => {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: t.title, artist: t.artist, album: t.album || 'SIMBA PLAYER',
+          artwork: [256, 512].map((n) => ({ src, sizes: `${n}x${n}`, type })),
+        });
+      } catch { /* ignore */ }
+    };
+    if (this.art.has(t.id)) { set(this.art.get(t.id), 'image/jpeg'); return; }
+    if (!t.art) { set(new URL(artFor(t.id), location.href).href, 'image/jpeg'); return; }
+    set(new URL(artFor(t.id), location.href).href, t.art.type || 'image/jpeg');
+    // Version data: URL 512 px, puis mise à jour des infos système
+    createImageBitmap(t.art).then((bmp) => {
+      const c = document.createElement('canvas');
+      const k = 512 / Math.max(bmp.width, bmp.height);
+      c.width = Math.round(bmp.width * Math.min(1, k)); c.height = Math.round(bmp.height * Math.min(1, k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85);
+      this.art.set(t.id, url);
+      if (this.art.size > 30) this.art.delete(this.art.keys().next().value);
+      if (state.currentId === t.id) set(url, 'image/jpeg');
+    }).catch(() => {});
+  },
+  state() {
+    if (!this.ok) return;
+    try { navigator.mediaSession.playbackState = !state.currentId ? 'none' : audio.paused ? 'paused' : 'playing'; } catch { /* ignore */ }
+    np.position(true);
+  },
+  /** Réaffirme titre, pochette et état (après un changement de lecteur ou de sortie audio). */
+  refresh() { if (state.currentId) { this.meta(current()); this.state(); } },
+};
+if (remote.ok) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler('play', () => play());
-  ms.setActionHandler('pause', () => audio.pause());
-  ms.setActionHandler('previoustrack', previous);
-  ms.setActionHandler('nexttrack', () => next());
-  try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; np.position(true); }); } catch { /* non pris en charge */ }
+  const handle = (action, fn) => {
+    try { ms.setActionHandler(action, (d) => { bgLog(`commande système : ${action}${document.hidden ? ' · masquée' : ''}`); fn(d); }); } catch { /* non pris en charge */ }
+  };
+  handle('play', () => play());
+  handle('pause', () => audio.pause());
+  handle('stop', () => audio.pause());
+  handle('previoustrack', () => previous());
+  handle('nexttrack', () => next());
+  handle('seekto', (d) => { audio.currentTime = d.seekTime; np.position(true); });
 }
+audio.addEventListener('handoff', () => remote.refresh());
+audio.addEventListener('seeked', () => np.position(true));
 
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea')) return;
@@ -1431,6 +1495,8 @@ const settingsView = new SettingsView($('screen-settings'), $('screen-sub'), {
   back,
   home: () => showTab('home'),
   openStudio: (panel) => openStudio(panel),
+  routeInfo: () => route.info(),
+  log: (m) => bgLog(m),
   onPref: (key) => {
     if (key === 'lyrics' || key === 'karaoke') { lyricsFor = null; if (overlayStack.includes('player')) renderLyrics(); }
     if (['performance', 'fx', 'scene', 'density', 'immersive', 'glow', 'reset'].includes(key)) applyVisualPrefs();
@@ -1562,6 +1628,9 @@ const voice = new VoiceControl({
     return `Commande non comprise : « ${cmd.query} »`;
   },
   onState: (st) => {
+    // Le micro fait passer la session audio en « lecture + enregistrement » (AirPods en mode appel) :
+    // dès la fin de l'écoute, on redemande la session « lecture » pour retrouver le son normal.
+    if (!st.listening) { claimPlaybackSession(); setTimeout(() => route.change('fin de la commande vocale'), 300); }
     clearTimeout(voiceHideT);
     voiceHud.hidden = false;
     voiceHud.classList.toggle('listening', !!st.listening);
