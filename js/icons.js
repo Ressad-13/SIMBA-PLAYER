@@ -42,6 +42,10 @@ export const I = {
   dolby: svg('<path d="M3 5h4a7 7 0 0 1 0 14H3zM21 5h-4a7 7 0 0 0 0 14h4z"/>', { fill: 'currentColor', w: 0 }),
   power: svg('<path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>', { w: 2.4 }),
   save: svg('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>'),
+  moon: svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+  moonSmall: '<svg class="inline-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  gauge: svg('<path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/><circle cx="12" cy="14" r="1.4" fill="currentColor"/>'),
+  airplay: svg('<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7z"/>'),
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   bolt: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', { fill: 'currentColor', w: 0 }),
   // Tuiles néon de la bibliothèque

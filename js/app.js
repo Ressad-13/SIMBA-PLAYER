@@ -5,6 +5,7 @@ import { Visualizer } from './visualizer.js';
 import { Tracker, StatsView, topTrackIds } from './stats.js';
 import { prefs, applyPrefs, SettingsView } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
+import { NowPlaying } from './nowplaying.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -767,7 +768,8 @@ function renderPlayer() {
   fav.innerHTML = t?.favorite ? I.heartFill : I.heart;
   fav.classList.toggle('on', !!t?.favorite);
   const ext = t?.name?.includes('.') ? t.name.split('.').pop().toUpperCase() : 'AUDIO';
-  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)} · ${engine.active && sound.mode !== 'pure' ? 'SIMBA Sound' : 'Original'}</span>` : '';
+  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (engine.active && sound.mode !== 'pure' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
+  np.tint(t ? artFor(t.id) : 'assets/cover-moon.jpg');
   renderModes();
   renderProgress();
 }
@@ -871,7 +873,7 @@ $('nextBtn').addEventListener('click', () => next());
 $('prevBtn').addEventListener('click', previous);
 $('npFav').addEventListener('click', () => toggleFavorite());
 $('npMore').addEventListener('click', () => state.currentId && trackMenu(state.currentId));
-$('trackMenuBtn').addEventListener('click', () => state.currentId && trackMenu(state.currentId));
+$('trackMenuBtn').addEventListener('click', () => np.menu());
 $('queueBtn').addEventListener('click', queueSheet);
 $('shuffleBtn').addEventListener('click', () => {
   state.shuffle = !state.shuffle; renderModes(); saveState();
@@ -887,6 +889,7 @@ $('repeatBtn').addEventListener('click', () => {
 let lastPosSave = 0;
 audio.addEventListener('timeupdate', () => {
   renderProgress();
+  np.position();
   tracker.tick(current(), !audio.paused && !seeking);
   if (prefs.resume && Date.now() - lastPosSave > 5000) { lastPosSave = Date.now(); saveState(); }
   // Crossfade : fondu de sortie sur les 3 dernières secondes
@@ -899,6 +902,7 @@ audio.addEventListener('timeupdate', () => {
 });
 audio.addEventListener('loadedmetadata', () => {
   renderProgress();
+  np.position(true);
   const t = current();
   if (t && !t.duration && Number.isFinite(audio.duration)) { t.duration = audio.duration; putTrack(t); }
 });
@@ -906,6 +910,7 @@ audio.addEventListener('play', renderPlayState);
 audio.addEventListener('pause', () => { renderPlayState(); tracker.pause(); saveState(); });
 audio.addEventListener('ended', () => {
   tracker.ended(current());
+  if (np.stopAtEnd) { np.stopForSleep(true); engine.fadeTo(1, 0.05); return; }
   if (state.repeat === 'one') { audio.currentTime = 0; tracker.newLoad(); play(); return; }
   if (!prefs.autoNext && state.repeat === 'off') { audio.currentTime = 0; engine.fadeTo(1, 0.05); return; }
   next(true);
@@ -920,7 +925,7 @@ if ('mediaSession' in navigator) {
   ms.setActionHandler('pause', () => audio.pause());
   ms.setActionHandler('previoustrack', previous);
   ms.setActionHandler('nexttrack', () => next());
-  try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; }); } catch { /* non pris en charge */ }
+  try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; np.position(true); }); } catch { /* non pris en charge */ }
 }
 
 document.addEventListener('keydown', (e) => {
@@ -960,6 +965,16 @@ const settingsView = new SettingsView($('screen-settings'), $('screen-sub'), {
       else engine.enabled = false;
     }
   },
+});
+
+const np = new NowPlaying({
+  audio, engine,
+  root: $('player'), art: $('npArtWrap'), stage,
+  next: () => next(), previous,
+  close: closeOverlay, sheet: openSheet, toast,
+  hasTrack: () => !!state.currentId,
+  trackMenu: () => state.currentId && trackMenu(state.currentId),
+  onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
 });
 
 views.intelligence = new IntelligenceView($('intelligence'), {

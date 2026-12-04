@@ -361,12 +361,24 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 .ov-title { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ov-title span { font-size: 15px; color: #d8dbf6; }
 .ov-title span.h { font-size: 19px; font-weight: 700; color: #fff; }
-.ov-title small { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c9cce8; }
+.ov-title { min-width: 0; }
+.ov-title small { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11px; color: #c9cce8; white-space: nowrap; }
+.ov-title small > span { overflow: hidden; text-overflow: ellipsis; }
+.ov-title small svg { flex: none; }
 .ov-title small svg { width: 14px; height: 14px; }
 .ov-title.big span { font-size: 18px; font-weight: 700; color: #fff; }
 .ov-title.big small { display: block; font-size: 12px; color: var(--muted); line-height: 1.35; }
 
 /* ---------- Lecture en cours ---------- */
+
+#player {
+  background:
+    radial-gradient(75% 40% at 50% 26%, color-mix(in srgb, var(--tint, var(--violet)) 42%, transparent), transparent 72%),
+    radial-gradient(60% 35% at 50% 32%, color-mix(in srgb, var(--violet) 18%, transparent), transparent 70%),
+    radial-gradient(80% 50% at 100% 100%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%),
+    #05060f;
+  transition: transform .36s cubic-bezier(.2, .8, .2, 1), background .6s;
+}
 
 .np-stage { position: relative; display: grid; place-items: center; margin: 6px 0 24px; perspective: 900px; }
 .np-art {
@@ -398,6 +410,13 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
   opacity: .6;
 }
 body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
+/* Moitié avant de l'orbite : passe devant la pochette */
+.np-ring.front { z-index: 3; clip-path: inset(52% -60px -60px -60px); pointer-events: none; }
+.np-art.swipe-left { animation: swipeL .42s cubic-bezier(.2, .8, .2, 1); }
+.np-art.swipe-right { animation: swipeR .42s cubic-bezier(.2, .8, .2, 1); }
+@keyframes swipeL { 0% { translate: 0 0; opacity: 1; } 40% { translate: -40% 0; opacity: 0; } 41% { translate: 40% 0; } 100% { translate: 0 0; opacity: 1; } }
+@keyframes swipeR { 0% { translate: 0 0; opacity: 1; } 40% { translate: 40% 0; opacity: 0; } 41% { translate: -40% 0; } 100% { translate: 0 0; opacity: 1; } }
+.inline-ic { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; }
 @keyframes ringPulse { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
 
 .np-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
