@@ -87,6 +87,7 @@ export class DualAudio extends EventTarget {
           this.lastPauseCall = Date.now();
           this.other.pause();
         }
+        if (!ours && el === this.el) this.dispatchEvent(new Event('external-pause'));
       });
       el.addEventListener('playing', () => bgLog(`▶ lecture ${name} ${role()} à ${at()}${document.hidden ? ' · masquée' : ''}`));
       el.addEventListener('ended', () => bgLog(`fin du titre ${name} ${role()}${document.hidden ? ' · masquée' : ''}`));

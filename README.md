@@ -16,7 +16,7 @@ Ta musique reste sur ton appareil : pas de compte, pas de serveur, pas de suivi.
 - **Lecture en cours** : vue **vinyle 3D** synchronisée, paroles **mot par mot** (karaoké) avec décalage par titre, suggestions dans la file d'attente, partage de l'écoute, pochette animée.
 - **Hors ligne** : une fois chargée, l'app fonctionne sans connexion.
 
-Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md).
+Limites de la version web sur iPhone : voir [`docs/LIMITES-IOS.md`](docs/LIMITES-IOS.md). Synchronisation en ligne : [`docs/CLOUD.md`](docs/CLOUD.md). Écouteurs sans fil : [`docs/BLUETOOTH.md`](docs/BLUETOOTH.md).
 
 ## Installer sur iPhone
 
@@ -63,6 +63,7 @@ python3 -m http.server 8000
 | `js/dj.js` | Analyse BPM / niveau sonore / empreinte, suggestions, mode DJ |
 | `js/library.js` | Doublons, sauvegarde, vérification, M3U/JSON, écriture des tags MP3, formats |
 | `js/downloads.js` · `js/voice.js` · `js/vinyl.js` | Téléchargements, commande vocale, vinyle 3D |
+| `js/route.js` | Sortie audio, écouteurs sans fil, chien de garde du moteur |
 | `js/tags.js` | Lecture des métadonnées et pochettes |
 | `js/db.js` | Stockage local (IndexedDB) |
 | `sw.js` · `manifest.webmanifest` | Mode hors ligne et installation |

@@ -155,7 +155,28 @@ export class Engine {
     }
   }
 
-  resume() { if (this.ctx?.state === 'suspended') this.ctx.resume(); }
+  resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {}); }
+
+  /**
+   * Redémarre la sortie du moteur (suspend puis reprise) : iOS rouvre alors la sortie audio
+   * sélectionnée par le système (AirPods, haut-parleur…). Court fondu pour éviter un clic.
+   */
+  async refreshOutput() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return false;
+    this.refreshing = true;
+    try {
+      const g = this.fade.gain, v = g.value || 1;
+      g.setTargetAtTime(0, ctx.currentTime, 0.01);
+      await new Promise((r) => setTimeout(r, 40));
+      await ctx.suspend();
+      await ctx.resume();
+      g.cancelScheduledValues(ctx.currentTime);
+      g.setValueAtTime(0, ctx.currentTime);
+      g.linearRampToValueAtTime(v, ctx.currentTime + 0.08);
+      return ctx.state === 'running';
+    } catch { return false; } finally { setTimeout(() => { this.refreshing = false; }, 100); }
+  }
 
   /** Spatial Audio SIMBA : graphe M/S (largeur), crossfeed casque et salle (réverbération à convolution). */
   buildSpatial(ctx) {

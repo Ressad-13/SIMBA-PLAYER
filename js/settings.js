@@ -9,7 +9,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '21 · Studio'; // à faire évoluer avec le cache du service worker
+export const BUILD = '22 · Bluetooth'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -103,6 +103,20 @@ function bytes(n) {
   return `${(n / 1e9).toFixed(1)} Go`;
 }
 
+export const BT_TESTS = [
+  ['before', 'Écouteurs connectés AVANT d’ouvrir SIMBA : la musique sort dans les écouteurs'],
+  ['during', 'Écouteurs connectés PENDANT la lecture : le son passe dans les écouteurs'],
+  ['disconnect', 'Écouteurs déconnectés (ou rangés dans le boîtier) : la musique se met en pause'],
+  ['reconnect', 'Reconnexion puis lecture : le son revient dans les écouteurs'],
+  ['background', 'Écran verrouillé avec écouteurs : la musique continue'],
+  ['buttons', 'Boutons des écouteurs : lecture/pause, 2 appuis = suivant, 3 = précédent'],
+  ['lockscreen', 'Écran verrouillé : titre, pochette et boutons fonctionnent'],
+  ['switch', 'Changement haut-parleur ↔ écouteurs depuis le Centre de contrôle'],
+  ['volume', 'Volume réglé depuis les écouteurs ou les boutons de l’iPhone'],
+];
+const BT_KEY = 'simba:bttest';
+const btResults = () => { try { return JSON.parse(localStorage.getItem(BT_KEY)) || {}; } catch { return {}; } };
+
 const sw = (key, label, hint = '') => `
   <label class="sw-row">
     <span class="sw-text">${label}${hint ? `<small>${hint}</small>` : ''}</span>
@@ -167,6 +181,14 @@ export class SettingsView {
   }
 
   async click(e) {
+    const bt = e.target.closest('[data-bt]');
+    if (bt) {
+      const r = btResults(); r[bt.dataset.bt] = bt.dataset.res;
+      try { localStorage.setItem(BT_KEY, JSON.stringify(r)); } catch { /* ignore */ }
+      this.api.log?.(`TEST ${bt.dataset.bt} : ${bt.dataset.res === 'ok' ? 'réussi' : 'PROBLÈME'}`);
+      this.renderSub();
+      return;
+    }
     const t = e.target.closest('[data-lyr-size],[data-lyr-align],[data-studio],[data-theme-pick],[data-text-size],[data-scene],[data-density],[data-strip],[data-sub],[data-act],[data-back],[data-home]');
     if (!t) return;
     const { api } = this;
@@ -219,6 +241,22 @@ export class SettingsView {
       await api.clearLibrary();
       api.toast('Bibliothèque supprimée');
       this.renderSub();
+    }
+    if (name === 'bt-reset') { try { localStorage.removeItem(BT_KEY); } catch { /* ignore */ } this.renderSub(); }
+    if (name === 'bt-report') {
+      const r = btResults(), info = this.api.routeInfo?.() || {};
+      const text = [
+        `SIMBA PLAYER v${VERSION} · ${BUILD}`,
+        `Appareil : ${(navigator.userAgent.match(/(iPhone|iPad)[^;)]*;[^)]*OS [\d_]+/) || [navigator.userAgent])[0].replace(/_/g, '.')}`,
+        `App installée : ${matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'oui' : 'non'} · traitement SIMBA : ${prefs.processing ? 'oui' : 'non'}`,
+        ...Object.entries(info).map(([k, v]) => `${k} : ${v}`),
+        '', 'Tests :', ...BT_TESTS.map(([id, l], i) => `${i + 1}. ${r[id] === 'ok' ? '✓' : r[id] === 'ko' ? '✗' : '–'} ${l}`),
+        '', 'Journal :', ...readBgLog().slice(-45),
+      ].join('\n');
+      try { await navigator.clipboard.writeText(text); api.toast('Rapport copié : colle-le dans la conversation'); } catch {
+        // Presse-papiers refusé : on affiche le texte pour une copie manuelle
+        api.toast('Copie impossible : sélectionne le texte du journal ci-dessous');
+      }
     }
     if (name === 'clear-log') {
       try { localStorage.removeItem('simba:bglog'); } catch { /* ignore */ }
@@ -319,6 +357,24 @@ export class SettingsView {
         <section class="card link-card">
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>SIMBA Sound Intelligence</span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="eq"><span class="li-icon">${I.wave}</span><span>Égaliseur avancé</span><span class="chev">${I.chevron}</span></button>
+        </section>
+        <h3 class="sub-title">Écouteurs sans fil &amp; Bluetooth</h3>
+        <section class="card pad">
+          ${(() => { const r = this.api.routeInfo?.() || {}; return `
+          <div class="kv"><span>Lecteur actif</span><b>${esc(r.player || '—')}</b></div>
+          <div class="kv"><span>Moteur SIMBA</span><b>${esc(r.ctx || '—')}</b></div>
+          <div class="kv"><span>Session audio iOS</span><b>${esc(r.session || '—')}</b></div>
+          <div class="kv"><span>Commandes système</span><b>${r.mediaSession === 'oui' ? 'Actives' : 'Non disponibles'}</b></div>
+          <div class="kv"><span>Changements de sortie détectés</span><b>${r.changes ?? 0}</b></div>`; })()}
+          <p class="note small">La sortie (AirPods, casque, haut-parleur) est choisie par iOS : Centre de contrôle › icône AirPlay de la carte « En cours de lecture ». SIMBA suit ce choix, sans permission Bluetooth.</p>
+        </section>
+        <h3 class="sub-title">Test Bluetooth guidé</h3>
+        <section class="card pad bt-test">
+          <p class="note small">Fais chaque test sur ton iPhone, puis touche ✓ ou ✗. Ensuite « Copier le rapport » et envoie-le moi : il contient les résultats et le journal technique (aucune donnée personnelle, aucun envoi automatique).</p>
+          ${BT_TESTS.map(([id, label], i) => `<div class="bt-step"><span><b>${i + 1}.</b> ${label}</span><span class="bt-btns">
+            <button class="${btResults()[id] === 'ok' ? 'on ok' : ''}" data-bt="${id}" data-res="ok" aria-label="Réussi">✓</button>
+            <button class="${btResults()[id] === 'ko' ? 'on ko' : ''}" data-bt="${id}" data-res="ko" aria-label="Problème">✗</button></span></div>`).join('')}
+          <div class="btn-pair"><button class="glow-btn small" data-act="bt-report">Copier le rapport</button><button class="outline-btn" data-act="bt-reset">Recommencer</button></div>
         </section>
         <h3 class="sub-title">Diagnostic lecture en arrière-plan</h3>
         <section class="card pad">

@@ -205,7 +205,7 @@ export class ToolsView {
         <p class="note">${this.api.voice.supported ? 'Touche le micro dans Lecture en cours (menu ⋮) ou ici, puis parle.' : '<b>Reconnaissance vocale indisponible ici.</b> Sur iPhone, active Siri et la dictée (Réglages › Siri). Sinon, utilise la recherche de la Bibliothèque.'}</p>
         <button class="glow-btn" data-act="voice">${I.mic} Essayer la commande vocale</button>
         <div class="voice-help">${VOICE_HELP.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('')}</div>
-        <p class="note small">Le micro n’est ouvert que pendant l’écoute, après ton autorisation. La transcription est faite par le système (Siri) : selon l’appareil, elle peut nécessiter Internet.</p>
+        <p class="note small">Avec des AirPods ou un casque Bluetooth, iOS les passe en « mode appel » le temps de l’écoute (son plus faible, en mono) ; le son normal revient juste après. Le micro n’est ouvert que pendant l’écoute, après ton autorisation. La transcription est faite par le système (Siri) : selon l’appareil, elle peut nécessiter Internet.</p>
       </section>`;
   }
 
