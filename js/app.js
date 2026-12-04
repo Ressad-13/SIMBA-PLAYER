@@ -14,6 +14,8 @@ import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { AudioRoute } from './route.js';
 import { VideoView, isVideoFile, probeVideo, resLabel } from './video.js';
+import { Mastering, analyzeMastering, MASTER_PROFILES } from './mastering.js';
+import { SoundStudio } from './studio.js';
 import { SmartCrossfade } from './crossfade.js';
 import { Analyzer, autoGainFor, suggestNext } from './dj.js';
 import { ToolsView } from './tools.js';
@@ -139,6 +141,36 @@ setVisualContext(features, loop);
 const tracker = new Tracker();
 const detector = new GenreDetector(engine);
 
+/* ---------- SIMBA MASTERING ENGINE (chaîne DSP entre la balance et la sortie) ---------- */
+const mastering = new Mastering({
+  engine,
+  getTrack: () => current(),
+  save: (t) => putTrack(t),
+  onMeter: (m) => soundStudio?.meter(m),
+});
+// Analyse de mastering avant lecture (une à la fois, en tâche de fond)
+const mxQueue = [];
+let mxBusy = false;
+function mxEnqueue(list, priority = false) {
+  const add = list.filter((t) => t && t.blob && t.kind !== 'video' && !t.mx && t.blob.size < 80e6 && !mxQueue.includes(t));
+  if (priority) mxQueue.unshift(...add); else mxQueue.push(...add);
+  mxRun();
+}
+async function mxRun() {
+  if (mxBusy) return;
+  mxBusy = true;
+  while (mxQueue.length) {
+    const t = mxQueue.shift();
+    if (t.mx) continue;
+    try { t.mx = await analyzeMastering(t); } catch (e) { t.mx = { v: 1, src: 'analyse impossible', error: String(e.message || e), at: Date.now() }; }
+    try { await putTrack(t); } catch { /* ignore */ }
+    if (t.id === state.currentId) mastering.update();
+    soundStudio?.refresh();
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  mxBusy = false;
+}
+
 /* ---------- Volume Intelligence : gain du titre ---------- */
 // ReplayGain des tags s'il existe (et activé), sinon gain calculé par l'analyse (si activé).
 function trackGainFor(t) {
@@ -166,7 +198,7 @@ const xf = new SmartCrossfade({
     && (prefs.autoNext || state.repeat === 'all') && !np.stopAtEnd,
   urlFor: (t) => URL.createObjectURL(t.blob),
 });
-if (new URLSearchParams(location.search).has('debug')) window.__simba = { xf, analyzer, engine }; // tests uniquement
+if (new URLSearchParams(location.search).has('debug')) window.__simba = { xf, analyzer, engine, get mastering() { return mastering; } }; // tests uniquement
 let xfResume = null; // position de reprise quand le titre suivant prend le relais du fondu
 
 // Index des titres (reconstruit quand la bibliothèque change) : rapide même avec des milliers de titres
@@ -894,6 +926,8 @@ function load(id) {
   tracker.newLoad();
   detector.reset(t);
   engine.setTrackGain(trackGainFor(t));
+  mastering.setTrack(t);
+  if (sound.master.on && !t.mx) mxEnqueue([t], true);
   if (prefs.autoAnalyze || sound.autoGain) analyzer.enqueue([t], true);
   saveState();
   renderNowPlaying();
@@ -920,6 +954,7 @@ async function play(id) {
   engine.ensure();
   engine.resume();
   if (engine.active && !xf.ready) xf.attach();
+  if (engine.active && !mastering.ready) mastering.init();
   if (xf.ready && sound.crossfade && !document.hidden) xf.unlock();
   if (engine.active) {
     if (xfResume != null) engine.fadeTo(1, 0.05);
@@ -1189,7 +1224,7 @@ function renderPlayer() {
   fav.innerHTML = t?.favorite ? I.heartFill : I.heart;
   fav.classList.toggle('on', !!t?.favorite);
   const ext = t?.name?.includes('.') ? t.name.split('.').pop().toUpperCase() : 'AUDIO';
-  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (audio.native ? (audio.wireless ? ' · AirPlay' : ' · Arrière-plan') : engine.active && sound.mode !== 'pure' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
+  $('formatBadge').innerHTML = t ? `${I.wave}<span>${esc(ext)}${np.badge() ? '' : (audio.native ? (audio.wireless ? ' · AirPlay' : ' · Arrière-plan') : engine.active && mastering.active ? (mastering.abOn ? ' · A/B original' : ` · ${MASTER_PROFILES[sound.master.profile].name}`) : engine.active && sound.mode !== 'pure' && sound.master.profile !== 'original' ? ' · SIMBA Sound' : ' · Original')}${np.badge()}</span>` : '';
   if (t?.kind === 'video') $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', `${t.width ? ` · ${resLabel(t.width, t.height)}` : ''} · ${prefs.videoMode === 'audio' ? 'Audio only' : 'Vidéo'}`);
   if (t?.bpm) $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', ` · ${t.bpm} BPM`);
   np.tint(t ? artFor(t.id) : 'assets/cover-moon.jpg');
@@ -1446,6 +1481,13 @@ fxAudio.addEventListener('playing', () => { if (xfResume != null) { xfResume = n
 audio.addEventListener('handoff', () => { if (overlayStack.includes('player')) renderPlayer(); });
 audio.addEventListener('pause', () => { renderPlayState(); tracker.pause(); saveState(); xf.pause(); });
 audio.addEventListener('ended', () => {
+  // Morceau sans analyse préalable (vidéo, échec) : on garde la mesure faite en direct pendant l'écoute
+  const done = current();
+  if (done && (!done.mx || done.mx.lufs == null) && mastering.ready) {
+    mastering.requestProfile().then((p) => {
+      if (p && p.lufs != null && p.seconds >= Math.min(60, (done.duration || 0) * 0.6)) { done.mx = { v: 1, ...p, src: 'mesure en direct', at: Date.now() }; putTrack(done); }
+    });
+  }
   tracker.ended(current());
   if (np.stopAtEnd) { np.stopForSleep(true); engine.fadeTo(1, 0.05); return; }
   if (state.repeat === 'one') { audio.currentTime = 0; tracker.newLoad(); play(); return; }
@@ -1566,6 +1608,7 @@ const np = new NowPlaying({
   onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
   swipeEnabled: () => prefs.gestures.swipeTrack !== false,
   extraItems: () => [
+    { id: 'master', label: 'SIMBA Sound Studio', sub: `Mastering : ${MASTER_PROFILES[sound.master.profile].name}${mastering.abOn ? ' · A/B original' : ''}`, icon: 'sparkles' },
     { id: 'vinyl', label: vinylOn ? 'Vue pochette' : 'Vue vinyle 3D', sub: 'Platine synchronisée avec la lecture', icon: 'note' },
     { id: 'voice', label: 'Commande vocale', sub: voice.supported ? '« joue… », « suivant », « pause »' : 'Indisponible sur cet appareil', icon: 'mic' },
     { id: 'dj', label: 'SIMBA DJ Engine', sub: current()?.bpm ? `${current().bpm} BPM · suggestions d’enchaînement` : 'Tempo, transitions, mode DJ', icon: 'bars' },
@@ -1573,6 +1616,7 @@ const np = new NowPlaying({
     { id: 'wake', label: 'Sommeil & réveil', sub: prefs.wake.on ? `Réveil à ${prefs.wake.time} (app ouverte)` : 'Réveil musical', icon: 'moonSmall' },
   ],
   onExtra: (id) => {
+    if (id === 'master') { closeOverlay(); openMaster(); }
     if (id === 'vinyl') toggleVinyl();
     if (id === 'voice') startVoice();
     if (id === 'dj') openStudio('dj');
@@ -1885,8 +1929,28 @@ const toolsView = new ToolsView($('screen-studio'), {
 });
 
 function openStudio(panel) {
+  if (panel === 'master') { openMaster(); return; }
   toolsView.open(panel);
   push('screen-studio');
+}
+
+/* ---------- SIMBA SOUND STUDIO ---------- */
+
+const soundStudio = new SoundStudio($('screen-master'), {
+  mastering, engine, audio, current, toast,
+  back: () => { soundStudio.close(); back(); },
+  analyzeCurrent: () => { const t = current(); if (t) { t.mx = null; mxEnqueue([t], true); } },
+  analyzeAll: () => mxEnqueue(state.tracks),
+  analyzedCount: () => state.tracks.filter((t) => t.mx?.lufs != null).length,
+  getTracks: () => state.tracks,
+  saveFile,
+  openStudioPanel: (p) => { toolsView.open(p); push('screen-studio'); },
+  onChange: () => { if (overlayStack.includes('player')) renderPlayer(); },
+});
+function openMaster() {
+  if (engine.active && !mastering.ready) mastering.init();
+  soundStudio.open();
+  push('screen-master');
 }
 
 /** Synchronisation par fichier : fusion élément par élément, sans rien supprimer. */

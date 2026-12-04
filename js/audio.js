@@ -41,6 +41,14 @@ const DEFAULTS = {
   paramPresets: [],          // { id, name, param }
   hp: { profile: 'none', amount: 1 },             // Headphone Intelligence
   spatial: { on: false, width: 1.35, crossfeed: 0.3, room: 0.18 }, // Spatial Audio SIMBA
+  // SIMBA MASTERING ENGINE (voir mastering.js / master-worklet.js)
+  master: {
+    on: true, profile: 'pure', auto: true, genre: 'auto',
+    target: -14, ceiling: -1, preserve: true, light: false,
+    mods: {},                      // { [module]: { on: true|false|null (auto), amt: 0–2 } }
+    custom: { eq: [0, 0, 0, 0] },  // CUSTOM : basses, bas-médiums, présence, aigus (dB)
+    hpDevices: [], hpActive: null, // profils d'écoute par appareil
+  },
 };
 
 /** Profils d'écouteurs : courbes de correction génériques (approximatives, non mesurées sur ton modèle). */
@@ -68,6 +76,7 @@ export const sound = (() => {
         paramPresets: Array.isArray(s.paramPresets) ? s.paramPresets : [],
         hp: { ...DEFAULTS.hp, ...s.hp },
         spatial: { ...DEFAULTS.spatial, ...s.spatial },
+        master: { ...structuredClone(DEFAULTS.master), ...s.master, mods: { ...s.master?.mods }, custom: { ...DEFAULTS.master.custom, ...s.master?.custom } },
       };
     }
   } catch { /* ignore */ }
@@ -79,7 +88,7 @@ export function saveSound() {
 }
 export function resetSound() {
   // Les profils enregistrés et les réglages avancés (studio audio) sont conservés
-  const keep = { custom: sound.custom, paramPresets: sound.paramPresets, xfDur: sound.xfDur, autoGain: sound.autoGain, hp: sound.hp, spatial: sound.spatial, param: sound.param, paramOn: sound.paramOn, limiter: sound.limiter };
+  const keep = { custom: sound.custom, paramPresets: sound.paramPresets, xfDur: sound.xfDur, autoGain: sound.autoGain, hp: sound.hp, spatial: sound.spatial, param: sound.param, paramOn: sound.paramOn, limiter: sound.limiter, master: sound.master };
   Object.assign(sound, structuredClone(DEFAULTS), keep);
   saveSound();
 }
@@ -131,6 +140,10 @@ export class Engine {
       this.makeup = ctx.createGain();
       this.limiter = ctx.createDynamicsCompressor();
       this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      // Point d'insertion du SIMBA MASTERING ENGINE (relié directement tant qu'il n'est pas prêt)
+      this.masterIn = ctx.createGain();
+      this.masterOut = ctx.createGain();
+      this.masterIn.connect(this.masterOut);
       this.fade = ctx.createGain();
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
@@ -139,7 +152,8 @@ export class Engine {
       const chain = [src, this.mainGain, this.pre, ...this.bands, this.bassF, this.trebleF, this.boostF, this.vocalF,
         ...this.param, ...this.hpF, this.spIn];
       chain.reduce((a, b) => (a.connect(b), b));
-      [this.spOut, this.comp, this.makeup, this.limiter, this.pan, this.fade, this.analyser].filter(Boolean).reduce((a, b) => (a.connect(b), b));
+      [this.spOut, this.comp, this.makeup, this.limiter, this.pan, this.masterIn].filter(Boolean).reduce((a, b) => (a.connect(b), b));
+      [this.masterOut, this.fade, this.analyser].reduce((a, b) => (a.connect(b), b));
       // Entrée secondaire du Smart Crossfade (titre suivant), si déjà attachée
       if (this.secondEl) this.attachSecond(this.secondEl, ctx);
       this.analyser.connect(ctx.destination);
@@ -242,7 +256,10 @@ export class Engine {
   /** Applique l'état `sound` au graphe. */
   apply() {
     if (!this.ctx) return;
-    const pure = sound.mode === 'pure';
+    const M = sound.master;
+    // Profil ORIGINAL : signal strictement non traité (toute la chaîne neutre)
+    const pure = sound.mode === 'pure' || (M.on && M.profile === 'original');
+    const mastering = !!this.masterReady && M.on && M.profile !== 'original';
     const eq = !pure && sound.eqOn !== false;
     this.bands.forEach((b, i) => this.set(b.gain, eq ? sound.bands[i] : 0));
     this.set(this.bassF.gain, eq ? sound.bass : 0);
@@ -286,12 +303,14 @@ export class Engine {
     this.set(this.spDry.gain, 1 - sp.room * 0.25);
     // Limiteur anti-saturation
     const L = this.limiter;
-    if (sound.limiter && !pure) { this.set(L.threshold, -1.5); this.set(L.ratio, 20); this.set(L.knee, 0); L.attack.value = 0.002; L.release.value = 0.12; } else { this.set(L.threshold, 0); this.set(L.ratio, 1); }
+    // Le limiteur True Peak du mastering remplace ce limiteur quand il est actif
+    if (sound.limiter && !pure && !mastering) { this.set(L.threshold, -1.5); this.set(L.ratio, 20); this.set(L.knee, 0); L.attack.value = 0.002; L.release.value = 0.12; } else { this.set(L.threshold, 0); this.set(L.ratio, 1); }
     // Marge pour éviter la saturation quand on booste
     const paramMax = !pure && sound.paramOn ? Math.max(0, ...sound.param.map((p) => (p.on ? p.g : 0))) : 0;
     const boost = (eq ? Math.max(0, ...sound.bands, sound.bass, sound.treble) : 0) + paramMax * 0.8 + (!pure && sound.chips.bassBoost ? 3 : 0);
     // Gain du titre : ReplayGain (tags) ou Volume Intelligence (analyse) — calculé par l'app
-    const rg = !pure && (sound.replaygain || sound.autoGain) ? this.trackGain : 0;
+    // La normalisation du mastering (LUFS) remplace ReplayGain / gain automatique : pas de double gain
+    const rg = !pure && (sound.replaygain || sound.autoGain) && !(mastering && M.target != null) ? this.trackGain : 0;
     this.set(this.pre.gain, dbToGain(Math.min(rg, 6) - boost * 0.5));
   }
 

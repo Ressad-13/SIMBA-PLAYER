@@ -9,7 +9,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '23 · Dual Playback'; // à faire évoluer avec le cache du service worker
+export const BUILD = '24 · Mastering'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -376,6 +376,7 @@ export class SettingsView {
         </section>
         <section class="card link-card">
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>SIMBA Sound Intelligence</span><span class="chev">${I.chevron}</span></button>
+          <button class="link-row" data-studio="master"><span class="li-icon">${I.sparkles}</span><span>SIMBA Sound Studio<small>Mastering temps réel, LUFS, True Peak, A/B</small></span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="eq"><span class="li-icon">${I.wave}</span><span>Égaliseur avancé</span><span class="chev">${I.chevron}</span></button>
         </section>
         <h3 class="sub-title">Vidéos</h3>

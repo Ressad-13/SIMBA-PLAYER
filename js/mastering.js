@@ -1,0 +1,510 @@
+// SIMBA MASTERING ENGINE — intelligence (thread principal) : analyse, profils, adaptation, rendu hors ligne.
+// Le traitement du son lui-même est fait dans master-worklet.js (thread audio) et par des filtres natifs.
+//
+// Règles :
+//  - aucune mesure inventée : si une valeur n'est pas mesurée, elle vaut null et n'est pas utilisée ;
+//  - corrections bornées (EQ ±3 dB, largeur ≤ 1,4, compression douce) et lissées (pas de saut audible) ;
+//  - jamais de volume obtenu au prix de la qualité : le gain montant est limité par la crête mesurée ;
+//  - ORIGINAL = signal non traité ; A/B = original au même loudness que le traitement.
+
+import { sound, saveSound } from './audio.js';
+
+export const MASTER_PROFILES = {
+  original: { name: 'ORIGINAL', sub: 'Son strictement non traité' },
+  pure: { name: 'PURE', sub: 'Correction légère et naturelle', eq: 0.35, comp: 0, trans: 0, exc: 0, sat: 0, bass: 0, width: 1, space: 0, dyn: false, deess: false },
+  studio: { name: 'STUDIO', sub: 'Équilibré et détaillé', eq: 0.5, comp: 0.6, trans: 0, exc: 0.12, sat: 0.08, bass: 0, width: 1.05, space: 0, dyn: true, deess: 'auto' },
+  studiopro: { name: 'STUDIO PRO', sub: 'Traitement dynamique élaboré', eq: 0.6, comp: 1.1, trans: 0.15, exc: 0.18, sat: 0.12, bass: 0.1, width: 1.1, space: 0, dyn: true, deess: 'auto' },
+  deepbass: { name: 'DEEP BASS', sub: 'Basses renforcées, sans saturation', eq: 0.45, comp: 0.7, trans: 0.05, exc: 0.05, sat: 0.05, bass: 0.35, width: 1, space: 0, dyn: true, deess: false, bias: { low: 3 } },
+  vocals: { name: 'CRYSTAL VOCALS', sub: 'Présence et intelligibilité des voix', eq: 0.55, comp: 0.6, trans: 0, exc: 0.12, sat: 0.04, bass: 0, width: 1, space: 0, dyn: true, deess: true, bias: { lowmid: -1.5, presence: 1.5 }, mudBoost: true },
+  wide: { name: 'WIDE STEREO', sub: 'Largeur stéréo maîtrisée', eq: 0.45, comp: 0.5, trans: 0, exc: 0.1, sat: 0.06, bass: 0, width: 1.35, space: 0, dyn: true, deess: 'auto' },
+  live: { name: 'LIVE', sub: 'Sensation d’espace contrôlée', eq: 0.4, comp: 0.3, trans: 0.2, exc: 0.08, sat: 0.05, bass: 0, width: 1.15, space: 0.12, dyn: true, deess: 'auto' },
+  custom: { name: 'CUSTOM', sub: 'Tous les réglages à toi', eq: 0.6, comp: 1, trans: 0.1, exc: 0.15, sat: 0.1, bass: 0.1, width: 1.1, space: 0, dyn: true, deess: 'auto' },
+};
+
+/** Profils de genre : points de départ (équilibre tonal visé, dynamique), pas des règles rigides. */
+export const GENRES = {
+  neutral: { name: 'Neutre', tilt: {} , comp: 1 },
+  rap: { name: 'Rap / Hip-Hop', re: /rap|hip.?hop|trap|drill|grime/i, tilt: { sub: 3, low: 2, air: -0.5 }, comp: 1 },
+  afro: { name: 'Afro / Amapiano', re: /afro|amapiano|ndombolo|coup[eé].?d[eé]cal[eé]|kompa|zouk|dancehall|reggaeton/i, tilt: { sub: 2.5, low: 1.5, presence: 0.5 }, comp: 0.9 },
+  rnb: { name: 'R&B / Soul', re: /r.?n.?b|soul|funk|neo.?soul/i, tilt: { low: 1, presence: -0.5 }, comp: 0.9 },
+  pop: { name: 'Pop', re: /pop|vari[eé]t[eé]|chanson/i, tilt: { presence: 0.5, air: 0.5 }, comp: 1 },
+  rock: { name: 'Rock', re: /rock|metal|punk|grunge|indie/i, tilt: { lowmid: 0.5, presence: 1 }, comp: 0.9 },
+  electro: { name: 'Électro', re: /electro|edm|house|techno|trance|dubstep|dance|drum.?n.?bass/i, tilt: { sub: 3, air: 1 }, comp: 1 },
+  jazz: { name: 'Jazz', re: /jazz|blues|swing/i, tilt: {}, comp: 0.3 },
+  classical: { name: 'Classique', re: /classi|baroque|orchestr|opera|symphon/i, tilt: { low: -1, air: -0.5 }, comp: 0 },
+  rai: { name: 'Raï', re: /ra[iï]\b|ra[iï] /i, tilt: { presence: 1, lowmid: -0.5 }, comp: 0.9 },
+  chaabi: { name: 'Chaâbi', re: /cha[aâ]bi|andalou|gnaou?a|malouf|kabyle/i, tilt: { mid: 1 }, comp: 0.7 },
+  acoustic: { name: 'Acoustique', re: /acousti|folk|unplugged|guitare/i, tilt: { lowmid: -0.5, air: 0.5 }, comp: 0.5 },
+  voice: { name: 'Podcasts et voix', re: /podcast|speech|spoken|voix|parl[eé]|audiobook|livre audio|conf[eé]rence/i, tilt: { sub: -6, low: -3, presence: 2 }, comp: 1.2, voice: true },
+};
+
+/** Cibles de loudness pour l'écoute musicale (EBU R128 : −23 LUFS est une cible de diffusion, proposée à part). */
+export const TARGETS = [
+  { v: -16, name: '−16 LUFS', sub: 'Dynamique' },
+  { v: -14, name: '−14 LUFS', sub: 'Standard musique' },
+  { v: -11, name: '−11 LUFS', sub: 'Fort' },
+  { v: -23, name: '−23 LUFS', sub: 'Diffusion EBU R128' },
+  { v: null, name: 'Désactivée', sub: 'Pas de normalisation' },
+];
+
+export const MODULES = [
+  ['hpf', 'Filtres passe-haut / passe-bas'], ['eq', 'Égaliseur paramétrique (tonal)'], ['dyn', 'Égaliseur dynamique'],
+  ['mb', 'Compresseur multibande'], ['trans', 'Contrôle des transitoires'], ['exc', 'Excitateur d’harmoniques'],
+  ['sat', 'Saturation douce'], ['img', 'Image stéréo'], ['bass', 'Renfort de basses'], ['deess', 'De-esser'],
+  ['norm', 'Normalisation du loudness'], ['lim', 'Limiteur True Peak'],
+];
+
+// Bandes d'analyse : sub, basses, bas-médiums, médiums, présence, air
+const BANDS = ['sub', 'low', 'lowmid', 'mid', 'presence', 'air'];
+// Équilibre de référence (dB, relatif à l'énergie totale) MESURÉ avec les filtres d'analyse du processeur
+// sur un bruit rose incliné de −1,5 dB/octave (≈ −4,5 dB/oct, pente moyenne d'un mix équilibré).
+// Deux jeux : mesure en direct (48 kHz) et analyse rapide (22 kHz, bande « air » limitée à 11 kHz).
+export const REF = { sub: -4.3, low: -5.2, lowmid: -8.0, mid: -10.5, presence: -13.1, air: -15.5 };
+export const REF22 = { sub: -4.2, low: -5.1, lowmid: -7.9, mid: -10.5, presence: -13.7, air: -18.0 };
+
+export function genreOf(track) {
+  const g = track?.genre || '';
+  if (!g) return null;
+  return Object.keys(GENRES).find((k) => GENRES[k].re?.test(g)) || null;
+}
+
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const r1 = (x) => Math.round(x * 10) / 10;
+
+/**
+ * Calcule les paramètres du moteur à partir de la mesure du morceau (ou sans mesure).
+ * @returns {{ params, eq: { hp, lp, low, lowmid, presence, air }, decisions: string[], issues: string[], genre }}
+ */
+export function adapt(mx, track, live = null) {
+  const S = sound.master;
+  const P = MASTER_PROFILES[S.profile] || MASTER_PROFILES.pure;
+  const mods = S.mods || {};
+  const on = (k, def) => (mods[k]?.on == null ? def : mods[k].on);
+  const amt = (k) => (mods[k]?.amt == null ? 1 : mods[k].amt);
+  const decisions = [], issues = [];
+  const gKey = S.genre !== 'auto' ? S.genre : genreOf(track) || 'neutral';
+  const G = GENRES[gKey] || GENRES.neutral;
+  const auto = S.auto !== false;
+  const m = mx || {};
+  const lufs = live?.lufs ?? m.lufs ?? null;
+  const tp = live?.tp ?? m.tp ?? null;          // True Peak mesuré en direct (fréquence native)
+  const peak = m.peak ?? null;                  // crête de l'analyse rapide (22 kHz)
+  const lra = m.lra ?? null;
+
+  if (S.profile === 'original') {
+    return { params: { off: true, bypass: false }, eq: flatEq(), decisions: ['Signal non traité (aucun filtre, aucun gain)'], issues: [], genre: gKey };
+  }
+
+  // --- Diagnostic (seulement à partir de mesures réelles) ---
+  const dev = {};
+  if (Array.isArray(m.bands) && m.bands.length === 6) {
+    const R = /22/.test(m.src || '') ? REF22 : REF;
+    BANDS.forEach((b, i) => { dev[b] = m.bands[i] - m.bands[3] - (R[b] - R.mid) - (G.tilt[b] || 0) + (G.tilt.mid || 0); });
+    if (dev.sub + dev.low > 6) issues.push(`Basses excessives (+${r1((dev.sub + dev.low) / 2)} dB)`);
+    if (dev.low < -4) issues.push(`Basses faibles (${r1(dev.low)} dB)`);
+    if (dev.lowmid > 3) issues.push(`Bas-médiums chargés (+${r1(dev.lowmid)} dB)`);
+    if (dev.presence > 3) issues.push(`Médiums aigus agressifs (+${r1(dev.presence)} dB)`);
+    if (dev.air > 3.5) issues.push(`Aigus agressifs (+${r1(dev.air)} dB)`);
+  }
+  const plr = lufs != null && (tp ?? peak) != null ? (tp ?? peak) - lufs : null;
+  if (lufs != null && lufs < -22) issues.push(`Faible volume (${r1(lufs)} LUFS)`);
+  if (plr != null && plr < 8) issues.push(`Déjà très compressé (PLR ${r1(plr)} dB)`);
+  if ((tp ?? peak) != null && (tp ?? peak) > -0.3) issues.push(`Crêtes au maximum (${r1(tp ?? peak)} dB${tp != null ? 'TP' : 'FS'}) : risque d’écrêtage`);
+  if (m.corr != null && m.corr < 0.3) issues.push(`Stéréo très large / phase (corrélation ${m.corr})`);
+  if (m.width != null && m.width < 0.01) issues.push('Quasi mono');
+  if (lra != null && lra > 14) issues.push(`Grande dynamique (LRA ${r1(lra)} LU) : préservée`);
+
+  // --- Égalisation tonale (filtres natifs) ---
+  const eq = flatEq();
+  const k = P.eq * amt('eq');
+  if (on('eq', true)) {
+    const corr = (d, dead = 1) => (d == null || !auto ? 0 : Math.abs(d) < dead ? 0 : -(d - Math.sign(d) * dead) * k);
+    const lowDev = dev.sub != null ? dev.sub * 0.4 + dev.low * 0.6 : null;
+    // Coupes jusqu'à −3 dB ; renforts limités à +1,5 dB (éviter basses excessives et aigus agressifs)
+    let low = corr(lowDev);
+    if (low > 0 && !(dev.sub < -2 && dev.low < -2)) low = 0;   // pas de renfort grave si seul le sub manque (voix, filtrage)
+    eq.low = clamp(Math.min(low, 1.5) + (P.bias?.low || 0) * amt('eq') * (lowDev != null && lowDev > 2 ? 0.3 : 1), -3, 4);
+    eq.lowmid = clamp(Math.min(corr(dev.lowmid), 1.5) + (P.bias?.lowmid || 0) * amt('eq'), -3, 2);
+    eq.presence = clamp(Math.min(corr(dev.presence), 1.5) + (P.bias?.presence || 0) * amt('eq') * (dev.presence > 2 ? 0 : 1), -3, 2.5);
+    // Aigus très en retrait (souvent un fichier compressé avec pertes) : on ne « remonte » pas ce qui n'existe plus
+    const dull = dev.air != null && dev.air < -4;
+    eq.air = clamp(Math.min(corr(dev.air, 1.5), dull ? 1 : 1.5), -3, 1.5);
+    if (dull && auto) decisions.push('Aigus très en retrait (fichier compressé ?) : non compensés, l’information absente ne peut pas être restaurée');
+    if (S.profile === 'custom') { const c = S.custom.eq; eq.low += c[0]; eq.lowmid += c[1]; eq.presence += c[2]; eq.air += c[3]; }
+    for (const b of ['low', 'lowmid', 'presence', 'air']) eq[b] = r1(eq[b]);
+    if (eq.low) decisions.push(`Basses ${eq.low > 0 ? '+' : ''}${eq.low} dB (plateau 90 Hz)`);
+    if (eq.lowmid) decisions.push(`Bas-médiums ${eq.lowmid > 0 ? '+' : ''}${eq.lowmid} dB (350 Hz)`);
+    if (eq.presence) decisions.push(`Présence ${eq.presence > 0 ? '+' : ''}${eq.presence} dB (3,2 kHz)`);
+    if (eq.air) decisions.push(`Aigus ${eq.air > 0 ? '+' : ''}${eq.air} dB (plateau 9 kHz)`);
+  }
+  if (on('hpf', true)) {
+    eq.hp = G.voice ? 75 : 25;
+    eq.lp = G.voice ? 15000 : 0;
+    decisions.push(`Passe-haut ${eq.hp} Hz${eq.lp ? `, passe-bas ${eq.lp / 1000} kHz` : ''}`);
+  }
+
+  // --- Dynamique ---
+  const compF = P.comp * amt('mb') * (auto ? G.comp : 1);
+  let ratio = 1;
+  if (on('mb', compF > 0)) {
+    if (!auto || plr == null) ratio = 1 + 0.4 * compF;
+    else if (plr < 9) ratio = 1;
+    else ratio = 1 + clamp((plr - 9) / 8, 0, 1) * 0.9 * compF;
+    ratio = r1(clamp(ratio, 1, 3));
+    if (ratio > 1.05) decisions.push(`Compression multibande ${ratio}:1 (douce)`);
+    else if (plr != null && plr < 9) decisions.push('Pas de compression ajoutée : morceau déjà compressé');
+  }
+  const base = lufs != null ? lufs : -16;
+  const mbBands = [
+    { thr: r1(base + 7), ratio, att: 30, rel: 260, makeup: 0 },
+    { thr: r1(base + 5), ratio, att: 15, rel: 180, makeup: 0 },
+    { thr: r1(base + 3), ratio: r1(1 + (ratio - 1) * 0.8), att: 6, rel: 120, makeup: 0 },
+  ];
+  let trans = on('trans', P.trans > 0) ? P.trans * amt('trans') : 0;
+  if (plr != null && plr < 8 && trans > 0 && auto) { trans = 0; decisions.push('Transitoires inchangées (compression d’origine trop forte pour être corrigée)'); }
+  else if (trans) decisions.push(`Transitoires +${Math.round(trans * 100)} %`);
+
+  let exc = on('exc', P.exc > 0) ? P.exc * amt('exc') : 0;
+  if (auto && dev.air != null && (dev.air > 1.5 || dev.air < -4)) exc = 0;
+  if (auto && (gKey === 'classical' || gKey === 'jazz')) exc *= 0.3;
+  if (exc) decisions.push(`Excitateur ${Math.round(exc * 100)} % (harmoniques ajoutées, rien n’est « restauré »)`);
+  let sat = on('sat', P.sat > 0) ? P.sat * amt('sat') : 0;
+  if (auto && ['classical', 'jazz', 'acoustic', 'voice'].includes(gKey)) sat = 0;
+  if (auto && plr != null && plr < 9 && sat > 0) { sat = 0; decisions.push('Pas de saturation : morceau déjà compressé'); }
+  if (sat) decisions.push(`Saturation douce ${Math.round(sat * 100)} %`);
+  let bass = on('bass', P.bass > 0) ? P.bass * amt('bass') : 0;
+  if (auto && dev.low != null && dev.low > 2) bass = 0;
+  if (bass) decisions.push(`Renfort de basses ${Math.round(bass * 100)} % (harmoniques)`);
+  let width = on('img', P.width !== 1) ? 1 + (P.width - 1) * amt('img') : 1;
+  if (auto && m.corr != null && m.corr < 0.4 && width > 1) { width = 1; decisions.push('Pas d’élargissement : corrélation stéréo faible'); }
+  width = r1(clamp(width, 0.6, 1.6));
+  if (width !== 1) decisions.push(`Largeur stéréo ×${width}, basses mono sous 120 Hz`);
+  const deess = on('deess', P.deess === true || (P.deess === 'auto' && auto && ((dev.presence ?? 0) > 1.5 || (dev.air ?? 0) > 2 || gKey === 'voice')));
+  if (deess) decisions.push('De-esser actif');
+  const dyn = on('dyn', !!P.dyn);
+  if (dyn) decisions.push('Égaliseur dynamique (boue 300 Hz, dureté 3,5 kHz)');
+
+  // --- Loudness Intelligence ---
+  let gain = 0;
+  const target = S.target;
+  if (on('norm', target != null) && target != null) {
+    if (lufs == null) decisions.push('Normalisation : en attente de la mesure du loudness');
+    else {
+      gain = target - lufs - (live?.delta || 0);
+      // Préservation de la dynamique et de la qualité : pas plus de ~2 dB de limitation pour gagner du volume
+      const pk = tp ?? (peak != null ? peak + 1.5 : null); // crête à 22 kHz : sous-estime le True Peak (jusqu'à ~2 dB mesurés)
+      if (gain > 0 && pk != null) {
+        const maxUp = S.ceiling - pk + (S.preserve ? 1 : 2.5);
+        if (gain > maxUp) { decisions.push(`Gain limité à ${r1(Math.max(0, maxUp))} dB pour préserver la dynamique (crête ${r1(pk)} dB)`); gain = Math.max(0, maxUp); }
+      }
+      if (S.preserve && lra != null && lra > 14 && gain > 0) gain *= 0.6;
+      gain = r1(clamp(gain, -15, 18));
+      if (gain > 12) decisions.push('Fort relèvement du volume : le bruit de fond de l’enregistrement est relevé aussi');
+      decisions.push(`Loudness ${r1(lufs)} → ${target} LUFS : gain ${gain > 0 ? '+' : ''}${gain} dB`);
+    }
+  }
+  const lim = on('lim', true);
+  if (lim) decisions.push(`Limiteur True Peak ${S.ceiling} dBTP`);
+
+  const params = {
+    off: false, light: !!S.light, match: true,
+    dyn: { on: dyn, mud: { f: 300, thr: P.mudBoost ? -8 : -6, max: P.mudBoost ? 4 : 3 }, harsh: { f: 3500, thr: -10, max: 3 } },
+    deess: { on: deess, f: 6500, thr: gKey === 'voice' || P.deess === true ? -16 : -14, max: 6 },
+    mb: { on: ratio > 1.05, f1: 120, f2: 3500, bands: mbBands },
+    trans: { on: trans !== 0, amount: trans },
+    bass: { on: bass > 0, amount: bass },
+    exc: { on: exc > 0, amount: exc, freq: 3500 },
+    sat: { on: sat > 0, drive: 1.6, mix: sat },
+    img: { on: width !== 1, width, monoBelow: 120 },
+    space: { on: P.space > 0, mix: P.space * amt('img') },
+    gain,
+    lim: { on: lim, ceiling: S.ceiling, release: 80 },
+  };
+  return { params, eq, decisions, issues, genre: gKey };
+}
+
+function flatEq() { return { hp: 0, lp: 0, low: 0, lowmid: 0, presence: 0, air: 0 }; }
+
+/* =====================================================================
+   Moteur (graphe Web Audio) : filtres natifs + AudioWorklet, entre engine.masterIn et engine.masterOut
+   ===================================================================== */
+
+export class Mastering {
+  /** @param {{ engine, getTrack: () => object, save: (t) => Promise<void>, onMeter?: (m) => void }} api */
+  constructor(api) {
+    this.api = api;
+    this.ready = false;
+    this.reason = 'Le moteur démarre à la première lecture';
+    this.meter = null;
+    this.state = null;     // dernier résultat d'adapt()
+    this.live = null;      // mesures en direct du morceau en cours
+    this.deltaAcc = null;
+  }
+
+  async init() {
+    const { engine } = this.api;
+    if (this.ready || this.initing || !engine.active) return;
+    this.initing = true;
+    const ctx = engine.ctx;
+    const mk = (type, f, q = 0.707) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = 0; return b; };
+    // Filtres neutres tant qu'ils ne sont pas réglés (« peaking » à 0 dB = transparent)
+    this.hp = mk('peaking', 25); this.lp = mk('peaking', 18000);
+    this.eqLow = mk('lowshelf', 90); this.eqLowmid = mk('peaking', 350, 0.9); this.eqPres = mk('peaking', 3200, 0.9); this.eqAir = mk('highshelf', 9000);
+    this.nodes = [this.hp, this.lp, this.eqLow, this.eqLowmid, this.eqPres, this.eqAir];
+    try {
+      if (!ctx.audioWorklet) throw new Error('AudioWorklet non pris en charge par ce navigateur');
+      await ctx.audioWorklet.addModule('js/master-worklet.js');
+      this.node = new AudioWorkletNode(ctx, 'simba-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      this.node.port.onmessage = (e) => this.message(e.data);
+      this.node.onprocessorerror = () => { this.fail('erreur du processeur audio'); };
+      engine.masterIn.disconnect();
+      [engine.masterIn, ...this.nodes, this.node, engine.masterOut].reduce((a, b) => (a.connect(b), b));
+      this.ready = true;
+      this.reason = '';
+      engine.masterReady = true;
+      engine.apply();
+      this.setTrack(this.api.getTrack());
+    } catch (e) {
+      this.fail(e.message || String(e));
+    } finally { this.initing = false; }
+  }
+
+  /** En cas d'échec : liaison directe (aucun traitement annoncé à tort). */
+  fail(why) {
+    const { engine } = this.api;
+    this.ready = false;
+    engine.masterReady = false;
+    this.reason = `Moteur de mastering indisponible : ${why}`;
+    try { engine.masterIn.disconnect(); this.node?.disconnect(); this.nodes?.forEach((n) => n.disconnect()); engine.masterIn.connect(engine.masterOut); } catch { /* ignore */ }
+    engine.apply();
+  }
+
+  get active() { return this.ready && sound.master.on && sound.master.profile !== 'original'; }
+
+  /** Nouveau morceau : réglages issus de son analyse (gain appliqué directement, avant le son). */
+  setTrack(t) {
+    this.live = null; this.deltaAcc = null; this.liveAt = 0;
+    if (!this.ready) return;
+    const st = this.compute(t);
+    this.node.port.postMessage({ type: 'reset', gain: st.params.gain });
+  }
+
+  compute(t = this.api.getTrack()) {
+    const S = sound.master;
+    const st = S.on ? adapt(t?.mx, t, this.liveFor(t)) : { params: { off: true }, eq: flatEq(), decisions: ['Moteur de mastering désactivé'], issues: [], genre: null };
+    this.state = st;
+    if (this.ready) {
+      this.node.port.postMessage({ type: 'params', p: st.params });
+      this.applyEq(st.eq);
+    }
+    return st;
+  }
+
+  update() { this.compute(); }
+
+  liveFor(t) {
+    if (!this.live || this.live.id !== t?.id) return null;
+    return this.live;
+  }
+
+  applyEq(eq) {
+    const ctx = this.api.engine.ctx, now = ctx.currentTime, T = 0.25; // transitions de ~1 s
+    const setF = (n, type, f, g) => {
+      if (n.type !== type) n.type = type;
+      n.frequency.setTargetAtTime(f, now, T);
+      n.gain.setTargetAtTime(g, now, T);
+    };
+    if (eq.hp) setF(this.hp, 'highpass', eq.hp, 0); else setF(this.hp, 'peaking', 25, 0);
+    if (eq.lp) setF(this.lp, 'lowpass', eq.lp, 0); else setF(this.lp, 'peaking', 18000, 0);
+    setF(this.eqLow, 'lowshelf', 90, eq.low);
+    setF(this.eqLowmid, 'peaking', 350, eq.lowmid);
+    setF(this.eqPres, 'peaking', 3200, eq.presence);
+    setF(this.eqAir, 'highshelf', 9000, eq.air);
+  }
+
+  /** Comparaison A/B : l'original, ramené au même loudness que le traitement. */
+  ab(original) { if (this.ready) this.node.port.postMessage({ type: 'params', p: { bypass: !!original } }); this.abOn = !!original; }
+
+  message(d) {
+    if (d.type !== 'meter') return;
+    this.meter = d;
+    this.api.onMeter?.(d);
+    const t = this.api.getTrack();
+    if (!t || d.off) return;
+    // Différence de loudness ajoutée par le traitement (hors gain de normalisation), lissée sur ~10 s
+    if (d.out.s > -60 && d.in.s > -60 && !d.ab) {
+      const delta = d.out.s - d.gain - d.in.s;
+      this.deltaAcc = this.deltaAcc == null ? delta : this.deltaAcc * 0.98 + delta * 0.02;
+    }
+    // Mesure en direct (fréquence native) : True Peak réel, et loudness si le morceau n'est pas analysé
+    const now = Date.now();
+    if (now - (this.liveAt || 0) > 4000 && d.in.i > -70) {
+      this.liveAt = now;
+      const prev = this.live?.id === t.id ? this.live : null;
+      this.live = { id: t.id, lufs: t.mx?.lufs == null ? d.in.i : null, tp: d.in.tpMax > -100 ? d.in.tpMax : null, delta: this.deltaAcc || 0 };
+      // Ajustement progressif (le worklet limite la vitesse de variation du gain)
+      if (!prev || Math.abs((prev.lufs ?? 0) - (this.live.lufs ?? 0)) > 0.3 || Math.abs((prev.delta || 0) - this.live.delta) > 0.3) this.compute(t);
+    }
+  }
+
+  /** Profil de mesure en direct (BS.1770 à la fréquence native) pour le morceau en cours. */
+  requestProfile() {
+    return new Promise((resolve) => {
+      if (!this.ready) { resolve(null); return; }
+      const id = Math.random();
+      const h = (e) => { if (e.data.type === 'profile' && e.data.id === id) { this.node.port.removeEventListener('message', h); resolve(e.data.profile); } };
+      this.node.port.addEventListener('message', h);
+      this.node.port.postMessage({ type: 'profile', id });
+      setTimeout(() => resolve(null), 1000);
+    });
+  }
+
+  /** Réponse en fréquence réelle de l'EQ du mastering (filtres natifs + EQ dynamique en cours). */
+  response(freqs) {
+    if (!this.ready) return null;
+    const { engine } = this.api;
+    const nodes = [...this.nodes];
+    const cuts = this.meter?.gr.dyn || [0, 0, 0];
+    const ctx = engine.ctx;
+    const dynNodes = [['peaking', 300, 1.0, -cuts[0]], ['peaking', 3500, 1.2, -cuts[1]], ['highshelf', 5200, 0.7, -cuts[2]]].map(([type, f, q, g]) => {
+      const b = this._tmp?.shift() || ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g; return b;
+    });
+    const r = engine.response([...nodes, ...dynNodes], freqs);
+    this._tmp = dynNodes;
+    return r;
+  }
+}
+
+/* =====================================================================
+   Analyse avant lecture (hors ligne, sans bloquer l'interface)
+   Décodage à 22 050 Hz stéréo puis passage dans le même processeur (rendu hors ligne, autre thread).
+   Le True Peak exact est mesuré en direct à la fréquence native pendant la lecture.
+   ===================================================================== */
+
+const ANALYSIS_RATE = 22050;
+
+export async function analyzeMastering(track, maxSeconds = 420) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC || !('AudioWorkletNode' in window)) throw new Error('Analyse non prise en charge');
+  let data = track.blob;
+  const isMp3 = /mpeg|mp3/.test(data.type) || /\.mp3$/i.test(track.name || '');
+  if (isMp3 && data.size > 12e6) data = data.slice(0, 12e6);
+  const buf = await data.arrayBuffer();
+  const dec = await new OAC(2, ANALYSIS_RATE, ANALYSIS_RATE).decodeAudioData(buf);
+  const len = Math.min(dec.length, Math.floor(maxSeconds * ANALYSIS_RATE));
+  const res = await renderThrough(dec, len, ANALYSIS_RATE, { off: true, light: false }, null);
+  const p = res.profile;
+  return {
+    v: 1, src: 'analyse 22 kHz', at: Date.now(),
+    lufs: p.lufs, lra: p.lra, peak: p.peak, corr: p.corr, width: p.width, bands: p.bands,
+    crest: p.peak != null && p.lufs != null ? r1(p.peak - p.lufs) : null,
+    seconds: p.seconds,
+  };
+}
+
+/** Rendu hors ligne à travers la chaîne (EQ natifs + processeur). Retourne le rendu et le profil d'entrée / sortie. */
+async function renderThrough(buffer, len, rate, params, eq, channels = 1) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const extra = Math.ceil(rate * 0.004);
+  const ctx = new OAC(channels, len + extra, rate);
+  await ctx.audioWorklet.addModule('js/master-worklet.js');
+  const node = new AudioWorkletNode(ctx, 'simba-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params } });
+  let last = null;
+  node.port.onmessage = (e) => { if (e.data.type === 'meter') last = e.data; };
+  node.port.postMessage({ type: 'params', p: params });
+  if (params.gain != null) node.port.postMessage({ type: 'reset', gain: params.gain });
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  let head = src;
+  if (eq) {
+    const mk = (type, f, q, g) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g; return b; };
+    const chain = [];
+    if (eq.hp) chain.push(mk('highpass', eq.hp, 0.707, 0));
+    if (eq.lp) chain.push(mk('lowpass', eq.lp, 0.707, 0));
+    chain.push(mk('lowshelf', 90, 0.707, eq.low), mk('peaking', 350, 0.9, eq.lowmid), mk('peaking', 3200, 0.9, eq.presence), mk('highshelf', 9000, 0.707, eq.air));
+    for (const n of chain) { head.connect(n); head = n; }
+  }
+  head.connect(node);
+  node.connect(ctx.destination);
+  src.start();
+  const t0 = performance.now();
+  const rendered = await ctx.startRendering();
+  const ms = performance.now() - t0;
+  // Profil complet demandé au processeur (si le navigateur relaie encore les messages), sinon dernière mesure
+  const profile = await new Promise((resolve) => {
+    const to = setTimeout(() => resolve(null), 400);
+    node.port.onmessage = (e) => { if (e.data.type === 'profile') { clearTimeout(to); resolve(e.data.profile); } else if (e.data.type === 'meter') last = e.data; };
+    node.port.postMessage({ type: 'profile', id: 1 });
+  });
+  const fallback = last ? { lufs: last.in.i > -70 ? r1(last.in.i) : null, lra: r1(last.in.lra), peak: r1(last.in.tpMax), tp: r1(last.in.tpMax), corr: null, width: null, bands: null, seconds: Math.round(len / rate) } : {};
+  return { rendered, profile: profile || fallback, out: last?.out, ms, latency: last?.latency ?? (Math.max(16, Math.round(rate * 0.0015)) + 6) / rate };
+}
+
+/* =====================================================================
+   Mastering hors ligne (bêta) : rendu réel du fichier entier, export WAV. Le fichier original est conservé.
+   ===================================================================== */
+
+export async function renderMastered(track, { rate = 44100, bits = 24, onStep } = {}) {
+  if (track.kind === 'video') throw new Error('Le mastering hors ligne des vidéos n’est pas proposé.');
+  if ((track.duration || 0) > 12 * 60) throw new Error('Morceau trop long pour le rendu sur iPhone (12 min maximum).');
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  onStep?.('Décodage du fichier…');
+  const dec = await new OAC(2, rate, rate).decodeAudioData(await track.blob.arrayBuffer());
+  onStep?.('Analyse complète (fréquence native)…');
+  const a = await renderThrough(dec, dec.length, rate, { off: true }, null);
+  const mx = { ...track.mx, ...a.profile, tp: a.profile.tp ?? a.profile.peak };
+  const st = adapt(mx, track, { lufs: mx.lufs, tp: mx.tp, delta: 0 });
+  onStep?.('Rendu du mastering…');
+  let r = await renderThrough(dec, dec.length, rate, st.params, st.eq, 2);
+  // L'égalisation et la dynamique changent elles-mêmes le loudness : 2e passe corrigée si la cible est manquée
+  const target = sound.master.target;
+  if (target != null && r.out && mx.lufs != null && Math.abs(r.out.i - target) > 0.3) {
+    onStep?.('Ajustement du loudness (2e passe)…');
+    const delta = r.out.i - st.params.gain - mx.lufs;
+    const st2 = adapt(mx, track, { lufs: mx.lufs, tp: mx.tp, delta });
+    if (Math.abs(st2.params.gain - st.params.gain) > 0.1) { r = await renderThrough(dec, dec.length, rate, st2.params, st2.eq, 2); st.decisions = st2.decisions; }
+  }
+  const skip = Math.round(r.latency * rate);
+  onStep?.('Écriture du fichier WAV…');
+  const wav = encodeWav(r.rendered, skip, dec.length, bits);
+  return { wav, before: { lufs: mx.lufs, tp: mx.tp }, after: { lufs: r.out ? r1(r.out.i) : null, tp: r.out ? r1(r.out.tpMax) : null }, decisions: st.decisions, speed: (dec.length / rate) / (r.ms / 1000) };
+}
+
+/** WAV PCM 16 bits (dither TPDF) ou 24 bits. */
+function encodeWav(buffer, start, length, bits) {
+  const ch = buffer.numberOfChannels, n = Math.min(length, buffer.length - start), bps = bits / 8;
+  const out = new ArrayBuffer(44 + n * ch * bps), v = new DataView(out);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * ch * bps, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true); v.setUint32(24, buffer.sampleRate, true);
+  v.setUint32(28, buffer.sampleRate * ch * bps, true); v.setUint16(32, ch * bps, true); v.setUint16(34, bits, true);
+  w(36, 'data'); v.setUint32(40, n * ch * bps, true);
+  const data = Array.from({ length: ch }, (_, c) => buffer.getChannelData(c));
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < ch; c++) {
+      let x = data[c][start + i];
+      if (bits === 16) {
+        x = x * 32767 + (Math.random() - Math.random()); // dither TPDF ±1 LSB
+        v.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(x))), true); o += 2;
+      } else {
+        const s = Math.max(-8388608, Math.min(8388607, Math.round(x * 8388607)));
+        v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255); o += 3;
+      }
+    }
+  }
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+/** Test de performance : temps de calcul réel du traitement complet sur 20 s de signal. */
+export async function benchmark(light) {
+  const rate = 48000, len = rate * 20;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const b = new OAC(2, len, rate).createBuffer(2, len, rate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = 0.3 * Math.sin(i * 0.05 + c) + 0.2 * (Math.random() * 2 - 1); }
+  const all = { light, dyn: { on: true }, deess: { on: true }, mb: { on: true, bands: [{ ratio: 2 }, { ratio: 2 }, { ratio: 2 }] }, trans: { on: true, amount: 0.2 }, bass: { on: true, amount: 0.2 }, exc: { on: true, amount: 0.15 }, sat: { on: true, mix: 0.1 }, img: { on: true, width: 1.2 }, space: { on: true, mix: 0.1 }, gain: 0 };
+  const r = await renderThrough(b, len, rate, all, { hp: 25, lp: 0, low: 1, lowmid: -1, presence: 1, air: 1 }, 2);
+  return { speed: 20 / (r.ms / 1000) };
+}
+
+export function saveMasterSettings() { saveSound(); }
