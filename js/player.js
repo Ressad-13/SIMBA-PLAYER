@@ -56,9 +56,15 @@ export class DualAudio extends EventTarget {
     nat.addEventListener('timeupdate', () => this.keepInSync());
     // Si iOS met en pause le lecteur audible (interruption), on le note pour le diagnostic
     this.lastPauseCall = 0;
-    const external = (el) => el === this.el && document.hidden && !el.ended && Date.now() - this.lastPauseCall > 800;
-    fx.addEventListener('pause', () => { if (external(fx)) bgLog('⚠ iOS a mis SIMBA Sound en pause'); });
-    nat.addEventListener('pause', () => { if (external(nat)) bgLog('⚠ iOS a mis le lecteur natif en pause'); });
+        for (const [el, name] of [[fx, 'SIMBA'], [nat, 'natif']]) {
+      el.addEventListener('pause', () => {
+        const ours = Date.now() - this.lastPauseCall < 800;
+        if (el.ended || (ours && !document.hidden)) return;
+        bgLog(`${ours ? 'pause' : '⚠ pause imposée'} ${name}${el === this.el ? ' (audible)' : ' (muet)'}${document.hidden ? ' · masquée' : ''}`);
+      });
+      el.addEventListener('play', () => { if (document.hidden) bgLog(`lecture ${name} · masquée`); });
+      el.addEventListener('error', () => { if (el.getAttribute('src')) bgLog(`erreur ${name} : ${el.error?.code}`); });
+    }
   }
 
   get other() { return this.el === this.fx ? this.nat : this.fx; }
