@@ -61,15 +61,6 @@ function parseName(filename) {
   return { artist: 'Artiste inconnu', title: base || 'Sans titre' };
 }
 
-function hue(str) {
-  let h = 0;
-  for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
-}
-function artStyle(track) {
-  const h = hue(track.artist + track.title);
-  return `background: linear-gradient(135deg, hsl(${h} 90% 65%), hsl(${(h + 40) % 360} 85% 50%))`;
-}
 function initial(track) {
   return (track.title.match(/[\p{L}\p{N}]/u)?.[0] || 'S').toUpperCase();
 }
@@ -101,6 +92,7 @@ function readDuration(blob) {
   });
 }
 
+const LOGO = '<img src="icons/logo.svg" alt="">';
 const currentTrack = () => state.tracks.find((t) => t.id === state.currentId) || null;
 
 /* ---------- Rendering ---------- */
@@ -123,12 +115,13 @@ function renderList() {
 
   els.trackList.innerHTML = state.tracks.map((t) => `
     <div class="track${t.id === state.currentId ? ' active' : ''}" data-id="${t.id}" role="button" tabindex="0">
-      <div class="track-art" style="${artStyle(t)}">${escapeHtml(initial(t))}</div>
+      <div class="track-art">${escapeHtml(initial(t))}</div>
       <div class="track-meta">
-        <span class="track-title">${escapeHtml(t.title)}</span>
-        <span class="track-artist">${escapeHtml(t.artist)}${t.duration ? ' · ' + formatTime(t.duration) : ''}</span>
+        <strong>${escapeHtml(t.title)}</strong>
+        <span>${escapeHtml(t.artist)}${t.duration ? ' · ' + formatTime(t.duration) : ''}</span>
       </div>
       <span class="track-fav">${t.favorite ? '♥' : ''}</span>
+      <span class="track-play" aria-hidden="true">${t.id === state.currentId && !els.audio.paused ? '❚❚' : '▶'}</span>
       <button class="track-remove" data-remove="${t.id}" aria-label="Supprimer">×</button>
     </div>`).join('');
 }
@@ -138,8 +131,7 @@ function renderNowPlaying() {
   if (!t) {
     els.title.textContent = 'Aucun titre';
     els.artist.textContent = state.tracks.length ? 'Choisis un titre' : 'Importe ta musique';
-    els.cover.textContent = 'S';
-    els.cover.removeAttribute('style');
+    els.cover.innerHTML = LOGO;
     els.fav.textContent = '♡';
     els.fav.classList.remove('on');
     return;
@@ -147,7 +139,6 @@ function renderNowPlaying() {
   els.title.textContent = t.title;
   els.artist.textContent = t.artist;
   els.cover.textContent = initial(t);
-  els.cover.setAttribute('style', artStyle(t));
   els.fav.textContent = t.favorite ? '♥' : '♡';
   els.fav.classList.toggle('on', !!t.favorite);
   document.title = `${t.title} · SIMBA`;
@@ -169,6 +160,9 @@ function renderModes() {
 
 function renderPlayState() {
   const playing = !els.audio.paused;
+  document.querySelector('.player').classList.toggle('is-playing', playing);
+  const row = els.trackList.querySelector(`.track[data-id="${state.currentId}"] .track-play`);
+  if (row) row.textContent = playing ? '❚❚' : '▶';
   els.play.textContent = playing ? '❚❚' : '▶';
   els.play.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';

@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff5e3a"/></linearGradient></defs><rect width="512" height="512" fill="#08090d"/><circle cx="256" cy="256" r="176" fill="url(#g)"/><text x="256" y="322" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="900" font-size="200" fill="#08090d">S</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="#14202e"/><stop offset="1" stop-color="#05060a"/></radialGradient>
+    <linearGradient id="m" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4f7fb"/><stop offset=".45" stop-color="#9aa6b6"/>
+      <stop offset=".7" stop-color="#e3e8ef"/><stop offset="1" stop-color="#7d8898"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#55e5f2"/><stop offset="1" stop-color="#2f8cff"/></linearGradient>
+    <filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9" result="x"/><feMerge><feMergeNode in="x"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(76 76) scale(3.6)">
+    <polyline points="80,33 50,16 20,33 20,43 80,57 80,67 50,84 20,67" fill="none" stroke="url(#m)" stroke-width="12" stroke-linejoin="miter" stroke-miterlimit="4"/>
+    <line x1="26" y1="44.4" x2="80" y2="57" stroke="url(#b)" stroke-width="5" stroke-linecap="round" filter="url(#g)"/>
+  </g>
+</svg>

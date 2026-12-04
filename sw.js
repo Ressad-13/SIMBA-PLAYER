@@ -1,8 +1,8 @@
 // Service worker : met l'interface en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v1';
+const CACHE = 'simba-v2';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/studio.js',
-  'manifest.webmanifest', 'icons/icon.svg',
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/logo.svg',
 ];
 
 self.addEventListener('install', (e) => {
