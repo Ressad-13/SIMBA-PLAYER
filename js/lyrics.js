@@ -15,11 +15,15 @@ export function parseLyrics(text) {
     if (off) { offset = Number(off[1]) / 1000; continue; }
     if (/^\[(ar|ti|al|by|au|length|re|ve|la|id|#):/i.test(raw)) continue; // en-têtes LRC
     const times = [...raw.matchAll(stamp)];
-    const content = raw.replace(stamp, '').replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').trim();
+    const body = raw.replace(stamp, '');
+    // LRC enrichi : <mm:ss.xx> devant chaque mot (synchronisation mot par mot)
+    const wordRe = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>([^<]*)/g;
+    const words = [...body.matchAll(wordRe)].map((w) => ({ t: Number(w[1]) * 60 + Number(w[2]) + (w[3] ? Number(w[3]) / 10 ** w[3].length : 0), text: w[4] })).filter((w) => w.text.trim());
+    const content = body.replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').trim();
     if (times.length) {
       for (const m of times) {
         const frac = m[3] ? Number(m[3]) / 10 ** m[3].length : 0;
-        timed.push({ t: Number(m[1]) * 60 + Number(m[2]) + frac, text: content });
+        timed.push({ t: Number(m[1]) * 60 + Number(m[2]) + frac, text: content, words: words.length ? words : null });
       }
     } else {
       plain.push({ t: null, text: raw.trim() });
@@ -27,7 +31,8 @@ export function parseLyrics(text) {
   }
   if (timed.length >= 2) {
     timed.sort((a, b) => a.t - b.t);
-    return { synced: true, lines: timed.map((l) => ({ t: Math.max(0, l.t - offset), text: l.text })) };
+    const lines = timed.map((l) => ({ t: Math.max(0, l.t - offset), text: l.text, words: l.words ? l.words.map((w) => ({ t: Math.max(0, w.t - offset), text: w.text })) : null }));
+    return { synced: true, wordSync: lines.some((l) => l.words), lines };
   }
   const lines = plain.length ? plain : timed;
   while (lines.length && !lines[0].text) lines.shift();

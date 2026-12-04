@@ -26,12 +26,50 @@ const DEFAULTS = {
   crossfade: true, replaygain: true, normalize: false,
   eqOn: true,                // interrupteur avant / après
   custom: [],                // profils enregistrés : { id, name, bands, bass, treble }
+  // --- Fonctionnalités avancées ---
+  xfDur: 6,                  // Smart Crossfade : durée du fondu (s)
+  autoGain: false,           // Volume Intelligence : gain automatique d'après l'analyse
+  limiter: true,             // anti-saturation en sortie
+  paramOn: false,            // égaliseur paramétrique
+  param: [
+    { on: true, type: 'peaking', f: 60, q: 0.9, g: 0 },
+    { on: true, type: 'peaking', f: 250, q: 1, g: 0 },
+    { on: true, type: 'peaking', f: 1000, q: 1, g: 0 },
+    { on: true, type: 'peaking', f: 4000, q: 1.2, g: 0 },
+    { on: true, type: 'highshelf', f: 12000, q: 0.7, g: 0 },
+  ],
+  paramPresets: [],          // { id, name, param }
+  hp: { profile: 'none', amount: 1 },             // Headphone Intelligence
+  spatial: { on: false, width: 1.35, crossfeed: 0.3, room: 0.18 }, // Spatial Audio SIMBA
+};
+
+/** Profils d'écouteurs : courbes de correction génériques (approximatives, non mesurées sur ton modèle). */
+export const HP_PROFILES = {
+  none: { name: 'Aucun', curve: [] },
+  airpods: { name: 'AirPods (2e/3e gén.)', curve: [['lowshelf', 90, 0.7, 2.5], ['peaking', 3200, 1.2, -1.5], ['highshelf', 9500, 0.7, 1.5]] },
+  airpodspro: { name: 'AirPods Pro', curve: [['lowshelf', 80, 0.7, 1], ['peaking', 2600, 1, -1.2], ['highshelf', 10500, 0.7, 1.2]] },
+  airpodsmax: { name: 'AirPods Max / casque fermé', curve: [['lowshelf', 100, 0.7, -1], ['peaking', 3500, 1.4, 1.5], ['highshelf', 10000, 0.7, 1.5]] },
+  earbuds: { name: 'Écouteurs intra génériques', curve: [['lowshelf', 70, 0.7, 4], ['peaking', 6000, 2, -2.5], ['highshelf', 12000, 0.7, 1]] },
+  openback: { name: 'Casque ouvert', curve: [['lowshelf', 60, 0.7, 3.5], ['peaking', 2000, 1, 0.5], ['highshelf', 9000, 0.7, -1]] },
+  speaker: { name: 'Haut-parleur de l’iPhone', curve: [['highpass', 160, 0.7, 0], ['peaking', 2500, 1, 1.5], ['highshelf', 8000, 0.7, -1]] },
+  car: { name: 'Voiture / enceinte Bluetooth', curve: [['lowshelf', 80, 0.7, -1.5], ['peaking', 1500, 1, 1], ['highshelf', 7000, 0.7, 2]] },
 };
 
 export const sound = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s) return { ...DEFAULTS, ...s, chips: { ...DEFAULTS.chips, ...s.chips }, bands: s.bands?.length === 9 ? s.bands : [...DEFAULTS.bands], custom: Array.isArray(s.custom) ? s.custom : [] };
+    if (s) {
+      return {
+        ...structuredClone(DEFAULTS), ...s,
+        chips: { ...DEFAULTS.chips, ...s.chips },
+        bands: s.bands?.length === 9 ? s.bands : [...DEFAULTS.bands],
+        custom: Array.isArray(s.custom) ? s.custom : [],
+        param: Array.isArray(s.param) && s.param.length === 5 ? s.param : structuredClone(DEFAULTS.param),
+        paramPresets: Array.isArray(s.paramPresets) ? s.paramPresets : [],
+        hp: { ...DEFAULTS.hp, ...s.hp },
+        spatial: { ...DEFAULTS.spatial, ...s.spatial },
+      };
+    }
   } catch { /* ignore */ }
   return structuredClone(DEFAULTS);
 })();
@@ -40,8 +78,9 @@ export function saveSound() {
   try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch { /* ignore */ }
 }
 export function resetSound() {
-  const custom = sound.custom; // les profils enregistrés sont conservés
-  Object.assign(sound, structuredClone(DEFAULTS), { custom });
+  // Les profils enregistrés et les réglages avancés (studio audio) sont conservés
+  const keep = { custom: sound.custom, paramPresets: sound.paramPresets, xfDur: sound.xfDur, autoGain: sound.autoGain, hp: sound.hp, spatial: sound.spatial, param: sound.param, paramOn: sound.paramOn, limiter: sound.limiter };
+  Object.assign(sound, structuredClone(DEFAULTS), keep);
   saveSound();
 }
 
@@ -65,6 +104,7 @@ export class Engine {
     try {
       const ctx = new Ctx();
       const src = ctx.createMediaElementSource(this.audio);
+      this.mainGain = ctx.createGain();   // lecteur principal (Smart Crossfade)
       this.pre = ctx.createGain();
       this.bands = FREQS.map((f, i) => {
         const b = ctx.createBiquadFilter();
@@ -81,16 +121,27 @@ export class Engine {
       this.boostF.frequency.value = 80;
       this.vocalF = Object.assign(ctx.createBiquadFilter(), { type: 'peaking' });
       this.vocalF.frequency.value = 2800; this.vocalF.Q.value = 0.9;
+      // Égaliseur paramétrique (5 filtres réels)
+      this.param = sound.param.map(() => ctx.createBiquadFilter());
+      // Headphone Intelligence (3 filtres de correction)
+      this.hpF = [0, 1, 2].map(() => ctx.createBiquadFilter());
+      // Spatial Audio SIMBA : élargissement M/S + crossfeed casque + salle virtuelle
+      this.buildSpatial(ctx);
       this.comp = ctx.createDynamicsCompressor();
       this.makeup = ctx.createGain();
+      this.limiter = ctx.createDynamicsCompressor();
       this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       this.fade = ctx.createGain();
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.78;
 
-      const chain = [src, this.pre, ...this.bands, this.bassF, this.trebleF, this.boostF, this.vocalF, this.comp, this.makeup, this.pan, this.fade, this.analyser].filter(Boolean);
+      const chain = [src, this.mainGain, this.pre, ...this.bands, this.bassF, this.trebleF, this.boostF, this.vocalF,
+        ...this.param, ...this.hpF, this.spIn];
       chain.reduce((a, b) => (a.connect(b), b));
+      [this.spOut, this.comp, this.makeup, this.limiter, this.pan, this.fade, this.analyser].filter(Boolean).reduce((a, b) => (a.connect(b), b));
+      // Entrée secondaire du Smart Crossfade (titre suivant), si déjà attachée
+      if (this.secondEl) this.attachSecond(this.secondEl, ctx);
       this.analyser.connect(ctx.destination);
       this.ctx = ctx;
       ctx.onstatechange = () => this.onState?.(ctx.state);
@@ -105,6 +156,62 @@ export class Engine {
   }
 
   resume() { if (this.ctx?.state === 'suspended') this.ctx.resume(); }
+
+  /** Spatial Audio SIMBA : graphe M/S (largeur), crossfeed casque et salle (réverbération à convolution). */
+  buildSpatial(ctx) {
+    const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    this.spIn = g(); this.spOut = g();
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+    this.spIn.connect(split);
+    const mid = g(), side = g(), sideInv = g(-1);
+    const mL = g(0.5), mR = g(0.5), sL = g(0.5), sR = g(-0.5);
+    split.connect(mL, 0); split.connect(mR, 1); split.connect(sL, 0); split.connect(sR, 1);
+    mL.connect(mid); mR.connect(mid); sL.connect(side); sR.connect(side);
+    mid.connect(merge, 0, 0); mid.connect(merge, 0, 1);
+    side.connect(merge, 0, 0); side.connect(sideInv); sideInv.connect(merge, 0, 1);
+    this.spWidth = side;
+    // Crossfeed : chaque oreille reçoit un peu de l'autre canal, filtré et retardé (écoute au casque plus naturelle)
+    this.spCf = [];
+    for (const [from, to] of [[0, 1], [1, 0]]) {
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+      const d = ctx.createDelay(0.01); d.delayTime.value = 0.0003;
+      const cg = g(0);
+      split.connect(lp, from); lp.connect(d); d.connect(cg); cg.connect(merge, 0, to);
+      this.spCf.push(cg);
+    }
+    this.spDry = g(1); this.spWet = g(0);
+    merge.connect(this.spDry); this.spDry.connect(this.spOut);
+    // Salle virtuelle : réponse impulsionnelle générée (bruit décroissant stéréo, ~1,6 s)
+    const conv = ctx.createConvolver();
+    const len = Math.floor(ctx.sampleRate * 1.6), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.6 * (i < ctx.sampleRate * 0.012 ? i / (ctx.sampleRate * 0.012) : 1);
+    }
+    conv.buffer = ir;
+    merge.connect(conv); conv.connect(this.spWet); this.spWet.connect(this.spOut);
+  }
+
+  /** Attache un 2e élément audio (titre suivant du Smart Crossfade) au même graphe — pas de 2e moteur. */
+  attachSecond(el, ctx = this.ctx) {
+    this.secondEl = el;
+    if (!ctx || this.secondSrc) return;
+    try {
+      this.secondSrc = ctx.createMediaElementSource(el);
+      this.secondGain = ctx.createGain();
+      this.secondGain.gain.value = 0;
+      this.secondSrc.connect(this.secondGain);
+      this.secondGain.connect(this.pre);
+    } catch (e) { console.warn('Crossfade : entrée secondaire indisponible', e); this.secondSrc = null; }
+  }
+
+  /** Réponse en fréquence réelle (dB) d'une liste de filtres du graphe, aux fréquences données. */
+  response(nodes, freqs) {
+    const f = new Float32Array(freqs), mag = new Float32Array(f.length), ph = new Float32Array(f.length);
+    const total = new Float32Array(f.length).fill(1);
+    for (const n of nodes) { n.getFrequencyResponse(f, mag, ph); for (let i = 0; i < f.length; i++) total[i] *= mag[i]; }
+    return Array.from(total, (m) => 20 * Math.log10(Math.max(m, 1e-6)));
+  }
 
   set(param, value, t = 0.04) {
     if (!this.ctx) return;
@@ -134,9 +241,36 @@ export class Engine {
       this.set(c.threshold, 0); this.set(c.ratio, 1);
       this.set(this.makeup.gain, 1);
     }
+    // Égaliseur paramétrique
+    this.param.forEach((n, i) => {
+      const p = sound.param[i];
+      n.type = p.type || 'peaking';
+      this.set(n.frequency, p.f); this.set(n.Q, p.q);
+      this.set(n.gain, !pure && sound.paramOn && p.on ? p.g : 0);
+    });
+    // Profil d'écouteurs
+    const curve = pure ? [] : (HP_PROFILES[sound.hp.profile]?.curve || []);
+    this.hpF.forEach((n, i) => {
+      const c = curve[i];
+      if (!c) { n.type = 'peaking'; this.set(n.gain, 0); return; }
+      n.type = c[0]; this.set(n.frequency, c[1]); this.set(n.Q, c[2]);
+      if (c[0] === 'highpass') this.set(n.frequency, 20 + (c[1] - 20) * sound.hp.amount);
+      else this.set(n.gain, c[3] * sound.hp.amount);
+    });
+    // Spatialisation (transparente quand désactivée : largeur 1, sans crossfeed ni salle)
+    const sp = !pure && sound.spatial.on ? sound.spatial : { width: 1, crossfeed: 0, room: 0 };
+    this.set(this.spWidth.gain, sp.width);
+    this.spCf.forEach((g) => this.set(g.gain, sp.crossfeed * 0.45));
+    this.set(this.spWet.gain, sp.room * 0.6);
+    this.set(this.spDry.gain, 1 - sp.room * 0.25);
+    // Limiteur anti-saturation
+    const L = this.limiter;
+    if (sound.limiter && !pure) { this.set(L.threshold, -1.5); this.set(L.ratio, 20); this.set(L.knee, 0); L.attack.value = 0.002; L.release.value = 0.12; } else { this.set(L.threshold, 0); this.set(L.ratio, 1); }
     // Marge pour éviter la saturation quand on booste
-    const boost = (eq ? Math.max(0, ...sound.bands, sound.bass, sound.treble) : 0) + (!pure && sound.chips.bassBoost ? 3 : 0);
-    const rg = !pure && sound.replaygain ? this.trackGain : 0;
+    const paramMax = !pure && sound.paramOn ? Math.max(0, ...sound.param.map((p) => (p.on ? p.g : 0))) : 0;
+    const boost = (eq ? Math.max(0, ...sound.bands, sound.bass, sound.treble) : 0) + paramMax * 0.8 + (!pure && sound.chips.bassBoost ? 3 : 0);
+    // Gain du titre : ReplayGain (tags) ou Volume Intelligence (analyse) — calculé par l'app
+    const rg = !pure && (sound.replaygain || sound.autoGain) ? this.trackGain : 0;
     this.set(this.pre.gain, dbToGain(Math.min(rg, 6) - boost * 0.5));
   }
 

@@ -254,6 +254,8 @@ export class StatsView {
         <span class="chev">${I.chevron}</span>
       </button>
 
+      ${timeCapsule(this.api.artFor)}
+
       <h2 class="st-title">Top Artistes</h2>
       <ol class="card st-list">
         ${cur.topArtists.length ? cur.topArtists.map((a, i) => row(i, this.api.artFor(a.top.id, a.a), a.a, fmtDur(a.s), true)).join('')
@@ -267,4 +269,46 @@ export class StatsView {
       </ol>
     `;
   }
+}
+
+/** Time Capsule : ce que tu écoutais mois par mois (12 derniers mois avec des écoutes). */
+function timeCapsule(artFor) {
+  const months = new Map();
+  for (const [k, day] of Object.entries(data.days)) {
+    const m = k.slice(0, 7);
+    if (!months.has(m)) months.set(m, { total: 0, tracks: new Map() });
+    const e = months.get(m);
+    for (const [id, x] of Object.entries(day)) {
+      e.total += x.s;
+      const cur = e.tracks.get(id) || { id, s: 0, t: x.t, a: x.a };
+      cur.s += x.s; e.tracks.set(id, cur);
+    }
+  }
+  const list = [...months.entries()].filter(([, e]) => e.total >= 60).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12);
+  if (!list.length) return '';
+  const fmt = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
+  return `<h2 class="st-title">Time Capsule</h2>
+    <div class="capsule-row">${list.map(([m, e]) => {
+      const top = [...e.tracks.values()].sort((a, b) => b.s - a.s)[0];
+      return `<div class="capsule" data-play="${esc(top.id)}" role="button">
+        <img src="${artFor(top.id, top.a)}" alt="">
+        <small>${esc(fmt.format(new Date(`${m}-15`)))}</small>
+        <strong>${esc(top.t || 'Titre')}</strong><span>${esc(top.a || '')} · ${fmtDur(e.total)}</span></div>`;
+    }).join('')}</div>`;
+}
+
+/** Fusion de statistiques (synchronisation) : on garde le maximum par jour et par titre. */
+export function mergeStats(other) {
+  if (!other?.days) return 0;
+  data = load();
+  let n = 0;
+  for (const [k, day] of Object.entries(other.days)) {
+    const mine = data.days[k] || (data.days[k] = {});
+    for (const [id, e] of Object.entries(day)) {
+      const m = mine[id];
+      if (!m) { mine[id] = e; n++; } else if (e.s > m.s) { mine[id] = { ...m, s: e.s, p: Math.max(m.p || 0, e.p || 0) }; n++; }
+    }
+  }
+  dirty = true; flush();
+  return n;
 }

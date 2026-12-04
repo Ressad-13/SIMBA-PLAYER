@@ -5,10 +5,11 @@ import { readBgLog } from './player.js';
 import { SCENE_MODES } from './scene.js';
 import { esc, fmtDur } from './util.js';
 import { I } from './icons.js';
+import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '20 · Immersive + LAB'; // à faire évoluer avec le cache du service worker
+export const BUILD = '21 · Studio'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -36,13 +37,33 @@ const DEFAULTS = {
   density: 'medium',  // densité des particules : low | medium | high
   immersive: false,   // scène plein écran derrière tout le lecteur
   strip: 'center',    // bande sous le titre : center (Spectrum Pro) | bars | off
+  motionArt: true,    // pochette animée (mouvement lent façon « motion artwork »)
+  // Lyrics Studio
+  lyricsSize: 'm',    // s | m | l
+  lyricsAlign: 'center', // left | center
+  karaoke: true,      // surlignage mot par mot quand le fichier le permet
+  // SIMBA Studio
+  gestures: { swipeTrack: true, doubleTap: 'favorite', longPress: 'lyrics', swipeUp: 'queue' },
+  wake: { on: false, time: '07:30', src: 'mix' },
+  mini: { progress: true, next: true, glow: true, art: 'square', size: 'normal' },
+  customTheme: { violet: '#8a3dff', blue: '#3b6dff', cyan: '#3cc8ff' },
+  bg: 'nebula',       // nebula | deep | plain | aurora
+  importSkipDup: true,
+  autoAnalyze: true,
 };
+const NESTED = ['gestures', 'wake', 'mini', 'customTheme'];
 
 /** Réglage « Réduire les animations » d'iOS / du système. */
 export const osReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const prefs = (() => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; }
+  const base = structuredClone(DEFAULTS);
+  try {
+    const st = JSON.parse(localStorage.getItem(KEY)) || {};
+    const out = { ...base, ...st };
+    for (const k of NESTED) out[k] = { ...base[k], ...(st[k] || {}) };
+    return out;
+  } catch { return base; }
 })();
 
 function save() {
@@ -51,7 +72,20 @@ function save() {
 
 export function applyPrefs() {
   const root = document.documentElement;
-  root.dataset.theme = THEMES[prefs.theme] ? prefs.theme : 'neon';
+  const custom = prefs.theme === 'custom';
+  root.dataset.theme = THEMES[prefs.theme] ? prefs.theme : custom ? 'custom' : 'neon';
+  for (const k of ['violet', 'blue', 'cyan']) {
+    if (custom && /^#[0-9a-f]{6}$/i.test(prefs.customTheme[k])) root.style.setProperty(`--${k}`, prefs.customTheme[k]);
+    else root.style.removeProperty(`--${k}`);
+  }
+  root.dataset.bg = prefs.bg;
+  root.classList.toggle('motion-art', !!prefs.motionArt);
+  const m = prefs.mini;
+  root.classList.toggle('mini-noprog', !m.progress);
+  root.classList.toggle('mini-nonext', !m.next);
+  root.classList.toggle('mini-noglow', !m.glow);
+  root.classList.toggle('mini-round', m.art === 'round');
+  root.classList.toggle('mini-compact', m.size === 'compact');
   root.classList.toggle('no-anim', !prefs.animations || osReducedMotion());
   root.classList.toggle('no-fx', !prefs.fx);
   root.classList.toggle('immersive', !!prefs.immersive && prefs.fx);
@@ -125,21 +159,28 @@ export class SettingsView {
   }
 
   /** Modifie une préférence depuis l'extérieur (ex. bouton visualiseur du lecteur). */
-  setPref(key, value) {
+  setPref(key, value, live = false) {
     prefs[key] = value;
-    save(); applyPrefs(); this.api.onPref(key);
+    if (!live) save();
+    applyPrefs(); this.api.onPref(key);
     if (this.subPage === 'visual' && !this.sub.hidden) this.renderSub();
   }
 
   async click(e) {
-    const t = e.target.closest('[data-theme-pick],[data-text-size],[data-scene],[data-density],[data-strip],[data-sub],[data-act],[data-back],[data-home]');
+    const t = e.target.closest('[data-lyr-size],[data-lyr-align],[data-studio],[data-theme-pick],[data-text-size],[data-scene],[data-density],[data-strip],[data-sub],[data-act],[data-back],[data-home]');
     if (!t) return;
     const { api } = this;
+    if (t.dataset.studio) { api.openStudio(t.dataset.studio); return; }
     if (t.dataset.scene || t.dataset.density || t.dataset.strip) {
       const key = t.dataset.scene ? 'scene' : t.dataset.density ? 'density' : 'strip';
       prefs[key] = t.dataset[key];
       save(); applyPrefs(); api.onPref(key);
       this.renderSub();
+      return;
+    }
+    if (t.dataset.lyrSize || t.dataset.lyrAlign) {
+      if (t.dataset.lyrSize) prefs.lyricsSize = t.dataset.lyrSize; else prefs.lyricsAlign = t.dataset.lyrAlign;
+      save(); applyPrefs(); api.onPref('lyrics'); this.renderSub();
       return;
     }
     if (t.dataset.textSize) {
@@ -190,7 +231,7 @@ export class SettingsView {
     }
     if (name === 'reset') {
       if (!confirm('Rétablir les réglages par défaut ?')) return;
-      Object.assign(prefs, DEFAULTS);
+      Object.assign(prefs, structuredClone(DEFAULTS));
       save(); applyPrefs(); api.onPref('reset');
       this.render(); this.renderSub();
     }
@@ -223,6 +264,11 @@ export class SettingsView {
         ${sw('performance', 'Mode Performance')}
       </section>
 
+      <h3 class="sub-title">SIMBA Studio</h3>
+      <section class="card link-card studio-links">
+        ${Object.entries(STUDIO_PANELS).map(([k, v]) => `<button class="link-row" data-studio="${k}"><span class="li-icon">${I[v.icon]}</span><span>${v.title}<small>${v.sub}</small></span><span class="chev">${I.chevron}</span></button>`).join('')}
+      </section>
+
       <section class="card link-card">
         ${link('visual', 'sparkles', 'Expérience visuelle')}
         ${link('audio', 'speaker', 'Son &amp; Audio')}
@@ -253,6 +299,7 @@ export class SettingsView {
             <button class="theme-big${id === prefs.theme ? ' on' : ''}" data-theme-pick="${id}" aria-pressed="${id === prefs.theme}">
               <img src="assets/cover-moon.jpg" alt="" style="filter:${t.filter}"><span>${t.name}</span>
             </button>`).join('')}
+          <button class="theme-big custom${prefs.theme === 'custom' ? ' on' : ''}" data-studio="theme"><span class="tb-sw" style="background:linear-gradient(135deg,${prefs.customTheme.violet},${prefs.customTheme.blue},${prefs.customTheme.cyan})"></span><span>Personnalisé…</span></button>
         </div>
         <section class="card pad">
           <div class="sw-row text-size-row"><span class="sw-text">Taille du texte<small>Agrandit toute l’interface</small></span>
@@ -298,6 +345,7 @@ export class SettingsView {
       privacy: `
         <section class="card pad">
           <p class="note">Ta musique et tes statistiques restent <b>uniquement sur cet appareil</b>. SIMBA n’envoie rien sur Internet : pas de compte, pas de suivi, pas de publicité.</p>
+          <p class="note">Exceptions, uniquement à ta demande : les <b>téléchargements</b> contactent l’adresse que tu saisis, et la <b>commande vocale</b> utilise la reconnaissance de Siri (qui peut passer par les serveurs d’Apple). Le micro n’est ouvert que pendant l’écoute.</p>
         </section>
         <button class="danger-btn" data-act="clear-stats">Effacer les statistiques d’écoute</button>`,
       visual: `
@@ -319,7 +367,17 @@ export class SettingsView {
             <div class="seg-mini wide">${[['low', 'Faible'], ['medium', 'Moyenne'], ['high', 'Élevée']].map(([k, l]) => `<button data-density="${k}" class="${prefs.density === k ? 'on' : ''}">${l}</button>`).join('')}</div>
           </div>
         </section>
+        <h3 class="sub-title">Lyrics Studio</h3>
         <section class="card pad">
+          ${sw('karaoke', 'Mode karaoké', 'Surligne les paroles mot par mot quand le fichier .lrc contient le minutage des mots')}
+          <div class="sw-row"><span class="sw-text">Taille des paroles</span>
+            <div class="seg-mini wide">${[['s', 'Petite'], ['m', 'Normale'], ['l', 'Grande']].map(([k, l]) => `<button data-lyr-size="${k}" class="${prefs.lyricsSize === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <div class="sw-row"><span class="sw-text">Alignement</span>
+            <div class="seg-mini wide">${[['left', 'Gauche'], ['center', 'Centré']].map(([k, l]) => `<button data-lyr-align="${k}" class="${prefs.lyricsAlign === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <p class="note small">Décalage (avance/retard) réglable titre par titre dans l’écran des paroles.</p>
+        </section>
+        <section class="card pad">
+          ${sw('motionArt', 'Pochette animée', 'Mouvement lent et continu de la pochette pendant la lecture (désactivé en mode performance)')}
           ${sw('immersive', 'Mode immersif', 'La scène occupe tout l’écran de lecture')}
           ${sw('performance', 'Mode performance', '30 images/s, moins de particules et de lueurs : économise la batterie')}
           <label class="sw-row">
