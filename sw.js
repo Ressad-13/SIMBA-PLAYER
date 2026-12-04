@@ -1,5 +1,5 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v17';
+const CACHE = 'simba-v18';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/stats.js',
@@ -18,11 +18,27 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
+  const done = caches.keys()
+    .then((keys) => {
+      // Les versions antérieures à la 17 ne savent pas se recharger seules après une mise à jour :
+      // pour elles (et seulement elles), le service worker recharge la page. Les versions récentes
+      // le font elles-mêmes, sans couper la musique en cours.
+      const updating = keys.some((k) => { const m = k.match(/^simba-v(\d+)$/); return m && Number(m[1]) < 17; });
+      return Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))).then(() => updating);
+    })
+    .then((updating) => self.clients.claim().then(() => updating))
+    .catch(() => false);
+  e.waitUntil(done);
+  // Mise à jour d'une ancienne version : on recharge nous-mêmes les pages ouvertes, car les anciennes
+  // versions de l'app ne savent pas le faire. À faire APRÈS l'activation (sinon le rechargement attendrait
+  // l'activation, qui l'attendrait : blocage). Les données (musique, réglages) ne sont pas touchées.
+  done.then((updating) => {
+    if (!updating) return;
+    setTimeout(() => {
+      self.clients.matchAll({ type: 'window' })
+        .then((list) => list.forEach((c) => { try { c.navigate(c.url).catch(() => {}); } catch { /* non pris en charge */ } }));
+    }, 400);
+  });
 });
 
 // Réseau d'abord (toujours la dernière version, revalidée auprès du serveur), cache en secours hors ligne.
