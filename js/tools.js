@@ -9,6 +9,7 @@ import { esc, fmtTime } from './util.js';
 import { I } from './icons.js';
 
 export const STUDIO_PANELS = {
+  master: { icon: 'sparkles', title: 'SIMBA Sound Studio', sub: 'Mastering temps réel, LUFS, True Peak, A/B' },
   audio: { icon: 'wave', title: 'Studio audio', sub: 'Crossfade, volume, EQ paramétrique, écouteurs, spatial' },
   dj: { icon: 'bars', title: 'SIMBA DJ Engine', sub: 'BPM, tempo, transitions, mode DJ' },
   gestures: { icon: 'mic', title: 'Gestes & commande vocale', sub: 'Gestes personnalisables, voix' },
