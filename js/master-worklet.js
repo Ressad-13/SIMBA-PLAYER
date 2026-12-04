@@ -249,7 +249,10 @@ class SimbaMaster extends AudioWorkletProcessor {
     const init = options?.processorOptions?.params;
     if (init) this.merge(init);
     this.inM = new Meter(fs, true);
-    this.outM = new Meter(fs, false);
+    // Contrôle qualité (rendu hors ligne) : bandes tonales mesurées aussi en sortie ; en direct, sortie allégée
+    this.qc = !!options?.processorOptions?.qc;
+    this.outM = new Meter(fs, this.qc);
+    this.limN = 0; this.limN1 = 0; this.limWorst = 0; // activité du limiteur (blocs mesurés, blocs > 1 dB, pire réduction)
     // EQ dynamique (détecteurs + filtres par canal)
     this.dDet = [new BQ(), new BQ(), new BQ()];      // boue, dureté, sibilances (sur le mid)
     this.dEnv = [new Env(fs, 5, 120), new Env(fs, 5, 120), new Env(fs, 1, 60)];
@@ -295,7 +298,7 @@ class SimbaMaster extends AudioWorkletProcessor {
     if (d.type === 'params') { this.merge(d.p); this.applyParams(false); }
     // Nouveau morceau : 1,2 s sans mesure, le temps que l'ancien signal (tampon du lecteur, ~0,5 s mesuré) soit évacué.
     // Le limiteur, lui, protège en permanence : seule la mesure attend.
-    if (d.type === 'reset') { this.inM.reset(); this.outM.reset(); this.seq = d.seq ?? 0; this.settle = Math.round(this.fs * 1.2); if (d.gain != null) { this.p.gain = d.gain; this.gainNow = d.gain; } }
+    if (d.type === 'reset') { this.inM.reset(); this.outM.reset(); this.limN = 0; this.limN1 = 0; this.limWorst = 0; this.seq = d.seq ?? 0; this.settle = Math.round(this.fs * 1.2); if (d.gain != null) { this.p.gain = d.gain; this.gainNow = d.gain; } }
     if (d.type === 'profile') this.port.postMessage({ type: 'profile', id: d.id, profile: this.profile() });
   }
 
@@ -385,6 +388,21 @@ class SimbaMaster extends AudioWorkletProcessor {
       bands: m.tonalDb(), seconds: Math.round(m.blocks.length / 10),
       hf: m.uA && m.allE > 0 ? Math.round(10 * Math.log10(m.uE / m.allE + 1e-12) * 10) / 10 : null,
       clips: m.clips,
+      // Activité du limiteur sur la période mesurée (part du temps à plus de 1 dB de réduction, pire réduction)
+      lim: { pct1: this.limN ? Math.round((this.limN1 / this.limN) * 10000) / 100 : 0, worst: Math.round(this.limWorst * 10) / 10 },
+      out: this.outProfile(),
+    };
+  }
+
+  /** Profil de la sortie (après traitement) : mêmes mesures que l'entrée, bandes tonales en mode contrôle qualité. */
+  outProfile() {
+    const m = this.outM, integ = m.integrated();
+    return {
+      lufs: integ > -70 ? Math.round(integ * 10) / 10 : null, lra: Math.round(m.lra * 10) / 10,
+      tp: m.tpMax > 0 ? Math.round(db(m.tpMax) * 10) / 10 : null,
+      corr: m.corrN ? Math.round((m.corrAcc / m.corrN) * 100) / 100 : null,
+      width: m.corrN ? Math.round((m.widthAcc / m.corrN) * 100) / 100 : null,
+      bands: m.tonalDb(), clips: m.clips,
     };
   }
 
@@ -525,6 +543,7 @@ class SimbaMaster extends AudioWorkletProcessor {
     }
 
     this.limGr = db(limMin);
+    if (!(this.settle > 0)) { this.limN++; if (this.limGr < -1) this.limN1++; if (this.limGr < this.limWorst) this.limWorst = this.limGr; }
     if (this.limGr < this.limGrMax) this.limGrMax = this.limGr;
     // Gain d'égalisation A/B : original ramené au loudness du traitement (court terme)
     const inS = this.inM.short(), outS = this.outM.short();

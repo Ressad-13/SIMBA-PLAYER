@@ -14,7 +14,8 @@ import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
 import { AudioRoute } from './route.js';
 import { VideoView, isVideoFile, probeVideo, resLabel } from './video.js';
-import { Mastering, analyzeMastering, MASTER_PROFILES, SIM_MODES, simMode, effProfile } from './mastering.js';
+import { Mastering, analyzeMastering, MASTER_PROFILES, SIM_MODES, simMode, effProfile, fpKey, bindCurrentTrack, manualOf } from './mastering.js';
+import { SimbaSoundIntelligence } from './sound-intelligence.js';
 import { SoundStudio } from './studio.js';
 import { GenreIQ, GenreView } from './genreui.js';
 import { GX_VERSION } from './genreiq.js';
@@ -153,33 +154,30 @@ const mastering = new Mastering({
   getTrack: () => current(),
   genreProfile: (t) => giq.resolve(t),
   save: (t) => putTrack(t),
-  onMeter: (m) => soundStudio?.meter(m),
+  onMeter: (m) => { soundStudio?.meter(m); si?.onMeter(m); },
 });
 // Analyse de mastering avant lecture (une à la fois, en tâche de fond)
 const mxQueue = [];
 let mxBusy = false;
-/** Empreinte du fichier : si elle change (fichier remplacé, tags réécrits), l'analyse est refaite. */
-const fpKey = (t) => `${t.blob?.size || 0}|${Math.round(t.duration || 0)}|${(t.name || '').slice(-40)}`;
-
-/**
- * Profil sonore propre au morceau (SIMBA SOUND INTELLIGENCE) : empreinte, style et confiance, analyse,
- * paramètres appliqués, réglages de l'utilisateur, comparaison original / optimisé mesurée.
+/*
+ * SIMBA SOUND INTELLIGENCE : contrôleur morceau par morceau (profil, empreinte du contenu, contrôle qualité).
+ * Il pilote le moteur ci-dessus sans créer de nœud audio : aucun double signal possible.
  */
-function updateSip(t, extra = {}) {
-  if (!t) return;
-  const st = mastering.state, rec = giq.rec(t), m = t.mx || {}, gx = t.gx || {};
-  t.sip = {
-    ...(t.sip || {}), v: 1, id: fpKey(t), at: Date.now(),
-    genre: rec ? { fam: rec.families[0].fam, conf: Math.round(rec.famConf * 100) / 100, profile: rec.profile.id } : t.sip?.genre || null,
-    analysis: { lufs: m.lufs ?? null, peak: m.peak ?? null, lra: m.lra ?? null, plr: m.crest ?? null, corr: m.corr ?? null, width: m.width ?? null, bands: m.bands ?? null,
-      bpm: gx.bpm ?? null, vocal: gx.vocal ?? null, sib: gx.sib ?? null, kick: gx.kick ?? null, snare: gx.snare ?? null, sections: gx.sections?.length ?? 0, src: m.src || null },
-    params: st && st.modules ? { mode: simMode(), active: Object.entries(st.modules).filter(([, v]) => v.on).map(([k]) => k), eq: st.eq, gain: st.params.gain } : t.sip?.params || null,
-    user: t.sip?.user || {},
-    ...extra,
-  };
-}
+// MANUAL : réglages enregistrés pour le morceau en cours (préréglage ORIGINAL compris)
+bindCurrentTrack(() => current());
+engine.manualProfile = () => manualOf()?.profile ?? null;
+const si = new SimbaSoundIntelligence({
+  mastering, engine, giq,
+  getTrack: () => current(),
+  getTracks: () => state.tracks,
+  putTrack: (t) => putTrack(t),
+  isBusy: () => mxBusy || analyzer.running || xf.busy || audio.native, // lecteur natif (écran verrouillé) : aucun calcul
+  reanalyze: (t) => mxEnqueue([t], true),
+  onChange: () => soundStudio?.refresh(),
+  onQcStep: (s) => soundStudio?.qcStep(s),
+});
 const r1 = (x) => Math.round(x * 10) / 10;
-function saveSip(t, extra) { updateSip(t, extra); putTrack(t).catch(() => {}); }
+function saveSip(t, extra) { si.saveProfile(t, extra); }
 
 function mxEnqueue(list, priority = false) {
   for (const t of list) if (t?.sip?.id && t.sip.id !== fpKey(t)) { t.mx = null; t.gx = null; } // fichier modifié
@@ -195,7 +193,7 @@ async function mxRun() {
     if (t.mx && t.gx?.v === GX_VERSION) continue;
     try { const r = await analyzeMastering(t); t.gx = r.gx; delete r.gx; t.mx = r; } catch (e) { t.mx = { v: 1, src: 'analyse impossible', error: String(e.message || e), at: Date.now() }; t.gx = { v: GX_VERSION, failed: true }; }
     try { await putTrack(t); } catch { /* ignore */ }
-    if (t.id === state.currentId) { giq.changed(); }
+    if (t.id === state.currentId) { giq.changed(); si.schedule(1500); }
     saveSip(t);
     soundStudio?.refresh();
     genreView?.refresh();
@@ -231,7 +229,7 @@ const xf = new SmartCrossfade({
     && (prefs.autoNext || state.repeat === 'all') && !np.stopAtEnd,
   urlFor: (t) => URL.createObjectURL(t.blob),
 });
-if (new URLSearchParams(location.search).has('debug')) window.__simba = { xf, analyzer, engine, get mastering() { return mastering; } }; // tests uniquement
+if (new URLSearchParams(location.search).has('debug')) window.__simba = { xf, analyzer, engine, get mastering() { return mastering; }, get si() { return si; } }; // tests uniquement
 let xfResume = null; // position de reprise quand le titre suivant prend le relais du fondu
 
 // Index des titres (reconstruit quand la bibliothèque change) : rapide même avec des milliers de titres
@@ -960,6 +958,7 @@ function load(id) {
   detector.reset(t);
   engine.setTrackGain(trackGainFor(t));
   mastering.setTrack(t);
+  si.setTrack(t);
   state.measureStart = id;
   if (sound.master.on && (!t.mx || t.gx?.v !== GX_VERSION)) mxEnqueue([t], true);
   if (prefs.autoAnalyze || sound.autoGain) analyzer.enqueue([t], true);
@@ -1986,6 +1985,7 @@ function openStudio(panel) {
 const soundStudio = new SoundStudio($('screen-master'), {
   mastering, engine, audio, current, toast, giq,
   saveSip: (t) => saveSip(t),
+  si,
   back: () => { soundStudio.close(); back(); },
   analyzeCurrent: () => { const t = current(); if (t) { t.mx = null; t.gx = null; mxEnqueue([t], true); } },
   openGenre: () => openGenre(),
