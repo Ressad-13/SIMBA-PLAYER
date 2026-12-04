@@ -98,6 +98,8 @@ class Meter {
       this.bf = [mk('lp', 60, 0.7), mk('bp', 125, 0.7), mk('bp', 450, 0.75), mk('bp', 1400, 0.75), mk('bp', 3900, 0.8), mk('hp', 6000, 0.7)];
       this.bandE = new Float64Array(6);
       this.bandTot = new Float64Array(6);
+      // Bande passante : énergie au-dessus de 15 kHz (coupée par la compression avec pertes), si fs ≥ 40 kHz
+      if (fs >= 40000) { this.uA = mk('hp', 15000, 0.7); this.uB = mk('hp', 15000, 0.7); }
     }
     this.histL = new Float64Array(TP_TAPS); this.histR = new Float64Array(TP_TAPS); this.hp = 0;
     this.reset();
@@ -107,11 +109,12 @@ class Meter {
     this.acc = 0; this.n = 0; this.ri = 0; this.filled = 0; this.ring.fill(0);
     this.blocks = [];       // énergie des blocs de 400 ms (pas de 100 ms) → intégré
     this.shorts = [];       // short-term chaque seconde → LRA
-    this.tpMax = 0; this.tpNow = 0; this.peak = 0; this.peakNow = 0;
+    this.tpMax = 0; this.tpNow = 0; this.peak = 0; this.peakNow = 0; this.tpLast = 0; this.peakLast = 0;
     this.sLR = 0; this.sLL = 0; this.sRR = 0; this.sM = 0; this.sS = 0;
     this.corr = 1; this.width = 0; this.sqSum = 0; this.crest = 0; this.secCount = 0;
     this.corrAcc = 0; this.corrN = 0; this.widthAcc = 0;
     if (this.tonal) { this.bandE.fill(0); this.bandTot.fill(0); }
+    this.uE = 0; this.allE = 0; this.clips = 0; this.clipRun = 0;
     this.integ = -70; this.lra = 0; this.dirty = true;
   }
 
@@ -131,7 +134,13 @@ class Meter {
     this.sLR += l * r; this.sLL += l * l; this.sRR += r * r;
     const m = (l + r) * 0.5, s = (l - r) * 0.5;
     this.sM += m * m; this.sS += s * s;
-    if (this.tonal && !light) for (let b = 0; b < 6; b++) { const y = this.bf[b].run(m); this.bandE[b] += y * y; }
+    if (this.tonal && !light) {
+      for (let b = 0; b < 6; b++) { const y = this.bf[b].run(m); this.bandE[b] += y * y; }
+      this.allE += m * m;
+      if (this.uA) { const u = this.uB.run(this.uA.run(m)); this.uE += u * u; }
+      // Écrêtage déjà présent : au moins 3 échantillons consécutifs à pleine échelle
+      if (ap >= 0.9995) { if (++this.clipRun === 3) this.clips++; } else this.clipRun = 0;
+    }
     if (++this.n >= this.sub) this.flush();
   }
 
@@ -284,7 +293,9 @@ class SimbaMaster extends AudioWorkletProcessor {
 
   message(d) {
     if (d.type === 'params') { this.merge(d.p); this.applyParams(false); }
-    if (d.type === 'reset') { this.inM.reset(); this.outM.reset(); if (d.gain != null) { this.p.gain = d.gain; this.gainNow = d.gain; } }
+    // Nouveau morceau : 1,2 s sans mesure, le temps que l'ancien signal (tampon du lecteur, ~0,5 s mesuré) soit évacué.
+    // Le limiteur, lui, protège en permanence : seule la mesure attend.
+    if (d.type === 'reset') { this.inM.reset(); this.outM.reset(); this.seq = d.seq ?? 0; this.settle = Math.round(this.fs * 1.2); if (d.gain != null) { this.p.gain = d.gain; this.gainNow = d.gain; } }
     if (d.type === 'profile') this.port.postMessage({ type: 'profile', id: d.id, profile: this.profile() });
   }
 
@@ -372,6 +383,8 @@ class SimbaMaster extends AudioWorkletProcessor {
       corr: m.corrN ? Math.round((m.corrAcc / m.corrN) * 100) / 100 : null,
       width: m.corrN ? Math.round((m.widthAcc / m.corrN) * 100) / 100 : null,
       bands: m.tonalDb(), seconds: Math.round(m.blocks.length / 10),
+      hf: m.uA && m.allE > 0 ? Math.round(10 * Math.log10(m.uE / m.allE + 1e-12) * 10) / 10 : null,
+      clips: m.clips,
     };
   }
 
@@ -405,7 +418,8 @@ class SimbaMaster extends AudioWorkletProcessor {
 
     for (let i = 0; i < N; i++) {
       const xl = iL[i], xr = iR[i];
-      this.inM.push(xl, xr, light);
+      const measure = !(this.settle > 0 && this.settle--);
+      if (measure) this.inM.push(xl, xr, light);
       // Signal original retardé (même latence que le traitement) pour la comparaison A/B
       const di = this.di;
       const rawDl = this.rawL[di], rawDr = this.rawR[di];
@@ -507,7 +521,7 @@ class SimbaMaster extends AudioWorkletProcessor {
       yl = yl * (1 - this.offMix) + xl * this.offMix;
       yr = yr * (1 - this.offMix) + xr * this.offMix;
       oL[i] = yl; if (oR !== oL) oR[i] = yr;
-      this.outM.push(yl, yr, light);
+      if (measure) this.outM.push(yl, yr, light);
     }
 
     this.limGr = db(limMin);
@@ -528,8 +542,9 @@ class SimbaMaster extends AudioWorkletProcessor {
       this.post = 0;
       const im = this.inM, om = this.outM;
       this.port.postMessage({
-        type: 'meter',
-        in: { m: im.momentary(), s: inS, i: im.integrated(), lra: im.lra, tp: db(im.tpLast || 0), tpMax: db(im.tpMax), peak: db(im.peakLast || 0), corr: im.corr, width: im.width },
+        type: 'meter', seq: this.seq || 0,
+        in: { m: im.momentary(), s: inS, i: im.integrated(), lra: im.lra, tp: db(im.tpLast || 0), tpMax: db(im.tpMax), peak: db(im.peakLast || 0), corr: im.corr, width: im.width,
+          hf: im.uA && im.allE > 0 ? 10 * Math.log10(im.uE / im.allE + 1e-12) : null, clips: im.clips },
         out: { m: om.momentary(), s: outS, i: om.integrated(), tp: db(om.tpLast || 0), tpMax: db(om.tpMax), peak: db(om.peakLast || 0), corr: om.corr, width: om.width },
         gr: { mb: this.comps.map((c) => c.gr), broad: this.broad.gr, lim: this.limGr, limMax: this.limGrMax, dyn: this.dCut.slice(), trans: db(this.tGain) },
         gain: this.gainNow, match: db(this.match), matchCapped: this.matchCapped || 0, ab: p.bypass, off: p.off, latency: this.D / fs,

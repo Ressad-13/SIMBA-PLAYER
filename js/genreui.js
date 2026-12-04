@@ -5,6 +5,7 @@ import { sound, saveSound } from './audio.js';
 import { PROFILES, PROFILE_BY_ID, CATEGORIES, FAMILIES, GRAPHIC, profileBands, curve, traits } from './genre-profiles.js';
 import { recommend, personalize, learnAccept, learnRefuse, learnEdit, newDna, GX_VERSION } from './genreiq.js';
 import { esc } from './util.js';
+import { simMode } from './mastering.js';
 import { I } from './icons.js';
 
 const FAM_TO_GENRE = { voice: 'voice', classical: 'classical', jazz: 'jazz', acoustic: 'acoustic', 'maghreb-trad': 'chaabi', 'maghreb-pop': 'rai', house: 'electro', dnb: 'electro', ambient: 'electro', rock: 'rock', metal: 'rock', pop: 'pop', rnb: 'rnb', soul: 'rnb', afro: 'afro', amapiano: 'afro', dembow: 'afro', reggae: 'afro', garage: 'rap', trap: 'rap', drill: 'rap', boombap: 'rap', melodic: 'rap', cloud: 'rap' };
@@ -114,6 +115,7 @@ export class GenreView {
       ${gp ? `<div class="kv"><span>${esc(gp.name)}</span><b>${{ auto: 'automatique', choisi: 'choisi pour ce morceau', manuel: 'mode manuel' }[gp.src] || ''}${this.G.mode === 'hybrid' && this.G.hybrid[gp.id] ? ' · retouché' : ''}</b></div>
         <div class="kv"><span>Intensité appliquée</span><b>${Math.round(gp.intensity * 100)} %</b></div>
         <div class="kv"><span>Compression · largeur</span><b>×${gp.comp} · ${gp.width.toFixed(2)}</b></div>` : `<p class="note">${this.G.mode === 'original' ? 'ORIGINAL : aucune correction d’égalisation.' : 'Aucun profil (morceau non analysé).'}</p>`}
+      ${simMode() === 'auto' && gp ? '<p class="note small gq-simnote">SIMBA Sound Intelligence est en <b>AUTO</b> : ce profil sert de <b>cible tonale</b> pour ce style ; seules les corrections réellement utiles au morceau sont appliquées (pas de courbe imposée). Passe en HYBRID ou MANUAL dans le Sound Studio pour appliquer la courbe telle quelle.</p>' : ''}
       <canvas class="gq-canvas" data-gcurve="active"></canvas>
       <button class="ab-btn${mastering.genreBypass ? ' orig' : ''}" data-gab ${gp ? '' : 'disabled'}><span class="ab-a">SANS PROFIL</span><span class="ab-b">AVEC PROFIL</span><i></i></button>
       ${!mastering.ready ? `<p class="note small">${esc(mastering.reason || 'Le moteur démarre à la première lecture.')}</p>` : ''}
