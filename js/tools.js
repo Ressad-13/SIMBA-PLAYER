@@ -3,6 +3,7 @@
 
 import { sound, saveSound, HP_PROFILES } from './audio.js';
 import { autoGainFor, suggestNext, transitionAdvice, djOrder } from './dj.js';
+import { adoptStoredStats } from './stats.js';
 import { findDuplicates, buildBackup, restoreBackup, checkIntegrity, toM3U, parseM3U, playlistsToJSON, playlistsFromJSON, formatSupport, saveFile, pickText } from './library.js';
 import { VOICE_HELP } from './voice.js';
 import { esc, fmtTime } from './util.js';
@@ -471,6 +472,7 @@ export class ToolsView {
         if (!confirm('Restaurer cette sauvegarde ? Tes réglages, playlists et statistiques seront remplacés par ceux de la sauvegarde (aucun titre ne sera supprimé).')) break;
         if (!a.snapshot() && !confirm('La copie de sécurité de l’état actuel n’a pas pu être enregistrée (stockage plein). Continuer quand même ?')) break;
         const r = restoreBackup(data, a.getTracks());
+        adoptStoredStats(); // les statistiques restaurées ne seront pas réécrites par l'enregistrement automatique
         await a.afterRestore(r.updated);
         alert(`Restauration terminée.\n${r.updated.length} titres mis à jour.${r.missing.length ? `\n${r.missing.length} titres de la sauvegarde ne sont pas sur cet appareil :\n${r.missing.slice(0, 12).map((m) => `• ${m.artist} - ${m.title}`).join('\n')}${r.missing.length > 12 ? '\n…' : ''}` : ''}\n\nL’application va se recharger.`);
         location.reload();
