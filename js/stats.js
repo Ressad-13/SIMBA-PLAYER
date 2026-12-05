@@ -1,5 +1,5 @@
 // Statistiques d'écoute : enregistrement local (localStorage) + rendu de l'écran.
-// Format : { days: { 'AAAA-MM-JJ': { [trackId]: { s: secondes, p: écoutes, t: titre, a: artiste } } } }
+// Format : { days: { 'AAAA-MM-JJ': { [trackId]: { s: secondes, p: écoutes, t: titre, a: artiste, l: dernière écoute (ms) } } } }
 
 const KEY = 'simba:stats';
 const PLAY_THRESHOLD = 30; // secondes d'écoute pour compter une « écoute »
@@ -31,6 +31,24 @@ export function topTrackIds(days = 60, limit = 50) {
     for (const [id, e] of Object.entries(day)) m.set(id, (m.get(id) || 0) + e.s);
   }
   return [...m.entries()].filter(([, s]) => s >= 1).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id, s]) => ({ id, s }));
+}
+
+/**
+ * Titres écoutés récemment, du plus récent au plus ancien (jour, puis heure de la dernière écoute ;
+ * les anciennes données sans heure sont rangées par temps d'écoute dans la journée).
+ */
+export function recentlyPlayedIds(limit = 6, keep = () => true) {
+  // Données en mémoire (à jour à la seconde) : pas de relecture du stockage, rien n'est perdu
+  const out = [];
+  for (const k of Object.keys(data.days).sort().reverse()) {
+    const day = Object.entries(data.days[k]).filter(([, e]) => e.s >= 3)
+      .sort((a, b) => (b[1].l || 0) - (a[1].l || 0) || b[1].s - a[1].s);
+    for (const [id] of day) {
+      if (!out.includes(id) && keep(id)) out.push(id);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
 export function clearStats() {
@@ -73,7 +91,9 @@ export class Tracker {
     if (!track || !playing) { this.last = null; return; }
     if (this.last != null) {
       const delta = Math.min((now - this.last) / 1000, 2); // ignore les sauts (veille, onglet en pause)
-      entry(track).s += delta;
+      const e = entry(track);
+      e.s += delta;
+      e.l = Date.now(); // dernière écoute (pour « Écoutés récemment »)
       this.listened += delta;
       dirty = true;
       if (!this.counted && this.listened >= PLAY_THRESHOLD) this.countPlay(track);

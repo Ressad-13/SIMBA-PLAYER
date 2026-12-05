@@ -4,7 +4,7 @@ import { Engine, sound, saveSound } from './audio.js';
 import { Visualizer, setVisualContext } from './visualizer.js';
 import { FrameLoop, AudioFeatures } from './features.js';
 import { SceneRenderer, AmbientDriver, SCENE_MODES } from './scene.js';
-import { Tracker, StatsView, topTrackIds, mergeStats } from './stats.js';
+import { Tracker, StatsView, topTrackIds, recentlyPlayedIds, mergeStats } from './stats.js';
 import { prefs, applyPrefs, SettingsView, THEMES } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
@@ -567,8 +567,26 @@ function renderHome() {
       <span class="r-plus">${I.plus}</span>
       <strong>Importer</strong><span>depuis Fichiers</span>
     </button>`;
+  renderPlayed();
   renderSearch();
 }
+
+/** Accueil : « Écoutés récemment » (6 derniers titres écoutés, d'après l'historique des Statistiques). */
+function renderPlayed() {
+  // Le titre en cours (ou le dernier repris) toujours en premier, puis l'historique
+  const cur = state.currentId && byId(state.currentId) ? [state.currentId] : [];
+  const ids = [...cur, ...recentlyPlayedIds(6, (id) => !!byId(id) && id !== state.currentId)].slice(0, 6);
+  ctxLists.set('played', ids);
+  $('playedSec').hidden = !ids.length;
+  $('playedGrid').innerHTML = ids.map((id) => { const t = byId(id); return `
+    <div class="p-tile${id === state.currentId ? ' active' : ''}" data-pid="${id}" role="button" tabindex="0" aria-label="${esc(t.title)} · ${esc(t.artist)}">
+      <img src="${artFor(id)}" alt="" loading="lazy"><strong>${esc(t.title)}</strong>
+    </div>`; }).join('');
+}
+$('playedGrid').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-pid]');
+  if (c) playFrom(ctxLists.get('played'), c.dataset.pid);
+});
 
 $('mixCard').addEventListener('click', () => {
   if (!state.tracks.length) { openPicker(); return; }
@@ -1062,6 +1080,7 @@ function load(id) {
   if (prefs.autoAnalyze || sound.autoGain) analyzer.enqueue([t], true);
   saveState();
   renderNowPlaying();
+  renderPlayed(); // titre en cours mis en évidence
   return true;
 }
 
@@ -1609,7 +1628,7 @@ audio.addEventListener('loadedmetadata', () => {
   const t = current();
   if (t && !t.duration && Number.isFinite(audio.duration)) { t.duration = audio.duration; saveTrack(t); }
 });
-audio.addEventListener('play', () => { renderPlayState(); xf.resume(); });
+audio.addEventListener('play', () => { renderPlayState(); xf.resume(); setTimeout(renderPlayed, 2500); }); // « Écoutés récemment » à jour
 // Le titre suivant joue dans le lecteur principal : le 2e lecteur du fondu est libéré
 fxAudio.addEventListener('playing', () => {
   if (xfResume != null) { xfResume = null; xf.complete(); setTimeout(flushSaves, 1500); }
