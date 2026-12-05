@@ -41,3 +41,12 @@ comparaison), À ton goût (graves / voix / aigus du morceau), Style (Genre IQ e
 choix pour le morceau), Écouteurs, Effets, Volume égal, Réglages avancés (Mastering et mesures, Genre IQ complet,
 Égaliseur 10 bandes, Studio audio, ancienne détection de genre). Le bouton casque du lecteur ouvre ce Studio.
 Rien n'a été supprimé.
+
+## Lecteur plein écran (v39)
+| Constat | Correction |
+|---|---|
+| Le lecteur monte du bas et se ferme en glissant vers le bas, mais le bouton de fermeture était une flèche ‹ | Flèche ⌄ « Réduire le lecteur » |
+| Deux menus en points (⋮ en haut, ⋯ à côté du titre) aux contenus qui se recoupaient | Un seul menu ⋯ : actions du titre, puis lecture (minuteur, vitesse, AirPlay), puis fonctions (Studio, Genre IQ, vinyle, voix, DJ, partage, réveil, égaliseur, style du visualiseur) ; suppression en dernier |
+| Rangée d'icônes sans libellé ; « EQ » en texte ; style du visualiseur (cosmétique) en accès direct | Paroles · Son · Minuteur · File d'attente, avec libellés ; le minuteur actif affiche le temps restant ; égaliseur et style du visualiseur dans le menu |
+| Barre de progression : zone tactile de 24 px | 44 px, même rendu |
+Rien n'a été supprimé.

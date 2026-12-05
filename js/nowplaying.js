@@ -182,18 +182,25 @@ export class NowPlaying {
 
   menu() {
     const { audio } = this.api;
+    // Menu unique du lecteur : actions du titre d'abord, puis lecture, puis fonctions (suppression en dernier)
+    const ta = this.api.trackActions?.();
+    const tItems = (ta?.items || []).map((it) => ({ ...it, id: `t:${it.id}` }));
+    const danger = tItems.filter((it) => it.danger);
     const items = [
+      ...tItems.filter((it) => !it.danger),
       { id: 'sleep', label: 'Minuteur de sommeil', sub: this.sleepLabel() || 'Désactivé', icon: 'moon' },
       { id: 'speed', label: 'Vitesse de lecture', sub: `${String(audio.playbackRate).replace('.', ',')}×`, icon: 'gauge' },
     ];
     if (this.airplay) items.push({ id: 'airplay', label: 'AirPlay', sub: 'Diffuser sur une enceinte ou une TV', icon: 'airplay' });
     const extra = this.api.extraItems?.() || [];
     items.push(...extra);
-    if (this.api.hasTrack()) items.push({ id: 'track', label: 'Options du titre', sub: 'Playlist, favori, file d’attente…', icon: 'dots' });
+    if (!ta && this.api.hasTrack()) items.push({ id: 'track', label: 'Options du titre', sub: 'Playlist, favori, file d’attente…', icon: 'dots' });
+    items.push(...danger);
     this.api.sheet({
-      title: 'Lecture',
+      title: ta?.title || 'Lecture',
       items,
       onPick: (id) => {
+        if (id.startsWith('t:')) { ta.pick(id.slice(2)); return; }
         if (id === 'sleep') this.sleepMenu();
         if (id === 'speed') this.speedMenu();
         if (id === 'airplay') { try { audio.webkitShowPlaybackTargetPicker(); } catch { this.api.toast('AirPlay indisponible'); } }
