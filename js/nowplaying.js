@@ -248,7 +248,8 @@ export class NowPlaying {
     pop.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - h)}px`;
     pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w))}px`;
     pop.addEventListener('click', (e) => { const b = e.target.closest('[data-sleep]'); if (b) { this.setSleep(b.dataset.sleep); this.closeSleepPopover(); } });
-    this.popOut = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) this.closeSleepPopover(); }; // le bouton lui-même referme (bascule)
+    // Toucher ailleurs : ferme la fenêtre SANS déclencher ce qui est dessous (ex. ne met pas la musique en pause)
+    this.popOut = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) { e.stopPropagation(); e.preventDefault(); this.closeSleepPopover(); } };
     this.popKey = (e) => { if (e.key === 'Escape') this.closeSleepPopover(); };
     setTimeout(() => { document.addEventListener('click', this.popOut, true); document.addEventListener('keydown', this.popKey); }, 0);
     this.pop = pop;
