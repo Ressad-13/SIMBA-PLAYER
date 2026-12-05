@@ -1763,3 +1763,7 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .np-disc i:last-child { background: conic-gradient(from 30deg, transparent, rgba(255, 255, 255, .22), transparent 30%, transparent 50%, rgba(255, 255, 255, .18), transparent 80%); }
 :root.fx3d body.is-playing .np-disc { animation: float 6s ease-in-out infinite; }
 #player.vinyl-on .np-disc, #player.video-on .np-disc { visibility: hidden; }
+
+/* Import de plusieurs dossiers (iPhone : dossiers compressés) */
+.zip-steps { margin: 6px 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.55; color: #dfe2ff; }
+.zip-steps li + li { margin-top: 6px; }
