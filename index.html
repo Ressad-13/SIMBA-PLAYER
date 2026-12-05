@@ -177,9 +177,11 @@
   <section id="player" class="overlay" aria-label="Lecture en cours" hidden>
     <div class="np-fog" aria-hidden="true"><i></i><i></i><i></i></div>
     <header class="ov-head">
-      <button class="circle-btn" data-close data-i="back" aria-label="Fermer"></button>
+      <button class="circle-btn" data-close data-i="down" aria-label="Réduire le lecteur"></button>
       <div class="ov-title"><span>Lecture en cours</span><small id="formatBadge"></small></div>
-      <button class="plain-btn" id="trackMenuBtn" data-i="more" aria-label="Options du titre"></button>
+      <!-- Menu unique : le bouton « ⋯ » à côté du titre (celui-ci reste disponible pour le code, masqué) -->
+      <button class="plain-btn" id="trackMenuBtn" data-i="more" aria-label="Menu de lecture" hidden></button>
+      <span class="head-spacer"></span>
     </header>
 
     <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Mode de lecture" hidden>
@@ -218,7 +220,7 @@
     <div class="np-meta">
       <div><h2 id="npTitle">Aucun titre</h2><p id="npArtist">Importe ta musique</p></div>
       <button id="npFav" class="fav-btn" aria-label="Favori"></button>
-      <button id="npMore" class="circle-btn small" data-i="dots" aria-label="Plus"></button>
+      <button id="npMore" class="circle-btn small" data-i="dots" aria-label="Menu : titre, lecture, fonctions"></button>
     </div>
 
     <canvas id="npViz" class="np-viz"></canvas>
@@ -235,12 +237,13 @@
       <button id="repeatBtn" class="ctl" data-i="repeat" aria-label="Répéter"></button>
     </div>
 
-    <div class="np-actions">
-      <button class="act-ring" data-studio-open data-i="headphones" aria-label="SIMBA Sound Studio : tout le son"></button>
-      <button class="act-text" data-overlay="eq">EQ</button>
-      <button class="act-icon" id="vizModeBtn" data-i="wave" aria-label="Style du visualiseur"></button>
-      <button class="act-icon" id="lyricsBtn" data-i="lyrics" aria-label="Paroles"></button>
-      <button class="act-icon" id="queueBtn" data-i="list" aria-label="File d'attente"></button>
+    <!-- Actions principales, avec libellés. Égaliseur et style du visualiseur : dans le menu « ⋯ » -->
+    <div class="np-actions labeled">
+      <button class="act-lab" id="lyricsBtn" aria-label="Paroles"><span data-i="lyrics"></span><small>Paroles</small></button>
+      <button class="act-lab" data-studio-open aria-label="SIMBA Sound Studio : tout le son"><span data-i="headphones"></span><small>Son</small></button>
+      <button class="act-lab" id="sleepBtn" aria-label="Minuteur de sommeil"><span data-i="moon"></span><small id="sleepLab">Minuteur</small></button>
+      <button class="act-lab" id="queueBtn" aria-label="File d'attente"><span data-i="list"></span><small>File d’attente</small></button>
+      <button class="act-icon" id="vizModeBtn" data-i="wave" aria-label="Style du visualiseur" hidden></button>
     </div>
   </section>
 

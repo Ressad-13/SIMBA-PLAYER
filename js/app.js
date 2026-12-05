@@ -812,8 +812,14 @@ function newPlaylist(thenAdd) {
 /* ======================= Menus ======================= */
 
 function trackMenu(id, ctx) {
+  const m = trackActions(id, ctx);
+  if (m) openSheet({ title: m.title, items: m.items, onPick: m.pick });
+}
+
+/** Actions d'un titre (menu du titre, et début du menu du lecteur plein écran). */
+function trackActions(id, ctx) {
   const t = byId(id);
-  if (!t) return;
+  if (!t) return null;
   const inPlaylist = ctx?.startsWith('playlist:') ? ctx.slice(9) : null;
   const items = [
     { id: 'next', label: 'Lire ensuite', icon: 'fwd' },
@@ -825,10 +831,10 @@ function trackMenu(id, ctx) {
   ];
   if (inPlaylist) items.push({ id: 'unlist', label: 'Retirer de cette playlist', icon: 'close' });
   items.push({ id: 'delete', label: 'Supprimer de la bibliothèque', icon: 'trash', danger: true });
-  openSheet({
+  return {
     title: `${t.title} · ${t.artist}`,
     items,
-    onPick: (a) => {
+    pick: (a) => {
       if (a === 'next' || a === 'queue') addToQueue(id, a === 'next');
       if (a === 'playlist') addToPlaylist(id);
       if (a === 'fav') toggleFavorite(id);
@@ -843,7 +849,7 @@ function trackMenu(id, ctx) {
       if (a === 'edit') editTrack(id);
       if (a === 'delete') removeTrack(id);
     },
-  });
+  };
 }
 
 function addToPlaylist(id) {
@@ -1401,6 +1407,7 @@ function renderLyrics() {
   $('player').classList.toggle('lyrics-on', lyricsOn);
   lyricsBox.hidden = !lyricsOn;
   $('lyricsBtn').classList.toggle('on', lyricsOn);
+  { const sl = np.sleepLabel(); $('sleepBtn').classList.toggle('on', !!sl); $('sleepLab').textContent = sl || 'Minuteur'; }
   if (!lyricsOn) return;
   if (lyricsFor === (t?.id ?? '') && lyricsBox.childElementCount) { syncLyrics(true); return; }
   lyricsFor = t?.id ?? '';
@@ -1591,7 +1598,8 @@ $('prevBtn').addEventListener('click', () => {
   if (audio.currentTime > 3 || !state.currentId) previous(); else np.changeTrack('prev', undefined, true);
 });
 $('npFav').addEventListener('click', () => toggleFavorite());
-$('npMore').addEventListener('click', () => state.currentId && trackMenu(state.currentId));
+$('npMore').addEventListener('click', () => np.menu()); // menu unique : titre, lecture, fonctions
+$('sleepBtn').addEventListener('click', () => np.sleepMenu());
 $('trackMenuBtn').addEventListener('click', () => np.menu());
 $('queueBtn').addEventListener('click', queueSheet);
 $('shuffleBtn').addEventListener('click', () => {
@@ -1768,6 +1776,7 @@ const np = new NowPlaying({
   close: closeOverlay, sheet: openSheet, toast,
   hasTrack: () => !!state.currentId,
   trackMenu: () => state.currentId && trackMenu(state.currentId),
+  trackActions: () => (state.currentId ? trackActions(state.currentId) : null),
   onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
   swipeEnabled: () => prefs.gestures.swipeTrack !== false,
   extraItems: () => [
@@ -1778,6 +1787,8 @@ const np = new NowPlaying({
     { id: 'dj', label: 'SIMBA DJ Engine', sub: current()?.bpm ? `${current().bpm} BPM · suggestions d’enchaînement` : 'Tempo, transitions, mode DJ', icon: 'bars' },
     { id: 'share', label: 'Partager l’écoute', sub: 'Envoyer ce que tu écoutes', icon: 'import' },
     { id: 'wake', label: 'Sommeil & réveil', sub: prefs.wake.on ? `Réveil à ${prefs.wake.time} (app ouverte)` : 'Réveil musical', icon: 'moonSmall' },
+    { id: 'eq', label: 'Égaliseur 10 bandes', sub: 'Pour tous les morceaux', icon: 'wave' },
+    { id: 'viz', label: 'Style du visualiseur', sub: 'Change l’animation sous le titre', icon: 'sparkle' },
   ],
   onExtra: (id) => {
     if (id === 'master') { closeOverlay(); openMaster(); }
@@ -1787,6 +1798,8 @@ const np = new NowPlaying({
     if (id === 'dj') openStudio('dj');
     if (id === 'share') shareListening();
     if (id === 'wake') openStudio('sleep');
+    if (id === 'eq') openOverlay('eq');
+    if (id === 'viz') $('vizModeBtn').click();
   },
 });
 
