@@ -295,7 +295,7 @@ class SimbaMaster extends AudioWorkletProcessor {
   }
 
   message(d) {
-    if (d.type === 'params') { this.merge(d.p); this.applyParams(false); }
+    if (d.type === 'params') { this.merge(d.p); if (!Number.isFinite(this.p.gain)) this.p.gain = 0; this.applyParams(false); }
     // Nouveau morceau : 1,2 s sans mesure, le temps que l'ancien signal (tampon du lecteur, ~0,5 s mesuré) soit évacué.
     // Le limiteur, lui, protège en permanence : seule la mesure attend.
     if (d.type === 'reset') { this.inM.reset(); this.outM.reset(); this.limN = 0; this.limN1 = 0; this.limWorst = 0; this.seq = d.seq ?? 0; this.settle = Math.round(this.fs * 1.2); if (d.gain != null) { this.p.gain = d.gain; this.gainNow = d.gain; } }
@@ -415,6 +415,7 @@ class SimbaMaster extends AudioWorkletProcessor {
     const p = this.p, fs = this.fs, N = oL.length, light = p.light;
 
     // Paramètres lissés par bloc (pas de saut audible)
+    if (!Number.isFinite(this.gainNow)) this.gainNow = 0; // sécurité : jamais de gain invalide (son muet)
     const gStep = (p.gain - this.gainNow);
     this.gainNow += Math.max(-0.02, Math.min(0.02, gStep)) * (N / 128) * 1; // ≈ 7 dB/s max
     const gLin = fromDb(this.gainNow);

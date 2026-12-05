@@ -149,11 +149,39 @@ const detector = new GenreDetector(engine);
 const giq = new GenreIQ({
   onChange: () => { mastering.update(); genreView?.refresh(); soundStudio?.refresh(); if (overlayStack.includes('player')) renderPlayer(); },
 });
+/*
+ * Enregistrement protégé d'un titre. La fiche d'un titre contient son fichier audio : la réécrire pendant que ce
+ * fichier est lu peut le rendre illisible sur iPhone (Safari stocke les fichiers à part et remplace l'ancien) →
+ * silence, arrêt ou « format non pris en charge ». Le titre en cours (et celui préchargé pour le fondu) n'est donc
+ * jamais réécrit pendant la lecture : ses données restent en mémoire et sont enregistrées dès qu'il n'est plus lu.
+ */
+const pendingSaves = new Map();
+function inUse(t) {
+  if (!t) return false;
+  if (t.id === state.currentId) return true;
+  try { return !!xf && xf.state !== 'idle' && plannedNext() === t.id; } catch { return false; }
+}
+function saveTrack(t) {
+  if (!t) return Promise.resolve();
+  if (inUse(t)) { pendingSaves.set(t.id, t); return Promise.resolve(); }
+  pendingSaves.delete(t.id);
+  return putTrack(t);
+}
+function flushSaves() {
+  for (const [id, t] of pendingSaves) if (!inUse(t)) { pendingSaves.delete(id); putTrack(t).catch(() => {}); }
+}
+// Application fermée ou rechargée : les titres qui ne sont plus lus sont enregistrés
+addEventListener('pagehide', (e) => {
+  flushSaves();
+  // Fermeture réelle (page non conservée en mémoire) : plus aucune lecture possible, le titre en cours peut être enregistré
+  if (!e.persisted) for (const t of pendingSaves.values()) putTrack(t).catch(() => {});
+});
+
 const mastering = new Mastering({
   engine,
   getTrack: () => current(),
   genreProfile: (t) => giq.resolve(t),
-  save: (t) => putTrack(t),
+  save: (t) => saveTrack(t),
   onMeter: (m) => { soundStudio?.meter(m); si?.onMeter(m); },
 });
 // Analyse de mastering avant lecture (une à la fois, en tâche de fond)
@@ -170,7 +198,7 @@ const si = new SimbaSoundIntelligence({
   mastering, engine, giq,
   getTrack: () => current(),
   getTracks: () => state.tracks,
-  putTrack: (t) => putTrack(t),
+  putTrack: (t) => saveTrack(t),
   isBusy: () => mxBusy || analyzer.running || xf.busy || audio.native, // lecteur natif (écran verrouillé) : aucun calcul
   reanalyze: (t) => mxEnqueue([t], true),
   onChange: () => soundStudio?.refresh(),
@@ -192,7 +220,7 @@ async function mxRun() {
     const t = mxQueue.shift();
     if (t.mx && t.gx?.v === GX_VERSION) continue;
     try { const r = await analyzeMastering(t); t.gx = r.gx; delete r.gx; t.mx = r; } catch (e) { t.mx = { v: 1, src: 'analyse impossible', error: String(e.message || e), at: Date.now() }; t.gx = { v: GX_VERSION, failed: true }; }
-    try { await putTrack(t); } catch { /* ignore */ }
+    try { await saveTrack(t); } catch { /* ignore */ }
     if (t.id === state.currentId) { giq.changed(); si.schedule(1500); }
     saveSip(t);
     soundStudio?.refresh();
@@ -213,7 +241,7 @@ function trackGainFor(t) {
 
 /* ---------- SIMBA DJ Engine : analyse (BPM, niveau sonore, empreinte) en tâche de fond ---------- */
 const analyzer = new Analyzer({
-  save: (t) => putTrack(t),
+  save: (t) => saveTrack(t),
   onProgress: (done, total, t) => {
     if (t.id === state.currentId) { engine.setTrackGain(trackGainFor(t)); if (overlayStack.includes('player')) renderPlayer(); }
     toolsView?.refresh('analysis');
@@ -951,6 +979,7 @@ function load(id) {
     audio.addEventListener('loadedmetadata', () => { if (xfResume != null) audio.currentTime = Math.min(xf.el.currentTime + 0.05, (audio.duration || 1) - 0.5); }, { once: true });
   }
   state.currentId = id;
+  setTimeout(flushSaves, 1500); // l'ancien titre n'est plus lu : ses données sont enregistrées
   videoView.setSource(t.kind === 'video' ? state.objectUrl : null, t.kind === 'video' ? artFor(t.id) : '');
   state.fadingOut = false;
   state.plan = null;
@@ -1146,7 +1175,7 @@ async function importLyricFiles(files, quiet) {
     const t = matchLyricsFile(f.name, state.tracks);
     if (!t) continue;
     t.lyrics = await f.text();
-    await putTrack(t);
+    await saveTrack(t);
     n++;
   }
   if (!quiet) {
@@ -1209,7 +1238,7 @@ async function toggleFavorite(id = state.currentId) {
   const t = byId(id);
   if (!t) return;
   t.favorite = !t.favorite;
-  await putTrack(t);
+  await saveTrack(t);
   refreshAll();
 }
 
@@ -1351,7 +1380,7 @@ lyricsBox.addEventListener('click', async (e) => {
     t.lyricsOffset = Math.round(((Number(t.lyricsOffset) || 0) + Number(ob.dataset.lyOff)) * 10) / 10;
     lyricsBox.querySelector('[data-ly-offv]').textContent = t.lyricsOffset ? `${t.lyricsOffset > 0 ? '+' : ''}${String(t.lyricsOffset).replace('.', ',')} s` : 'Synchro';
     syncLyrics(true);
-    await putTrack(t);
+    await saveTrack(t);
     return;
   }
   const p = e.target.closest('p[data-t]');
@@ -1508,12 +1537,12 @@ audio.addEventListener('loadedmetadata', () => {
   renderProgress();
   np.position(true);
   const t = current();
-  if (t && !t.duration && Number.isFinite(audio.duration)) { t.duration = audio.duration; putTrack(t); }
+  if (t && !t.duration && Number.isFinite(audio.duration)) { t.duration = audio.duration; saveTrack(t); }
 });
 audio.addEventListener('play', () => { renderPlayState(); xf.resume(); });
 // Le titre suivant joue dans le lecteur principal : le 2e lecteur du fondu est libéré
 fxAudio.addEventListener('playing', () => {
-  if (xfResume != null) { xfResume = null; xf.complete(); }
+  if (xfResume != null) { xfResume = null; xf.complete(); setTimeout(flushSaves, 1500); }
   // Mesures du mastering repartent quand le nouveau morceau sonne vraiment
   if (state.measureStart === state.currentId) { state.measureStart = null; mastering.markStart(); }
 });
@@ -1528,7 +1557,7 @@ audio.addEventListener('ended', () => {
   }
   if (done && (!done.mx || done.mx.lufs == null) && mastering.ready) {
     mastering.requestProfile().then((p) => {
-      if (p && p.lufs != null && p.seconds >= Math.min(60, (done.duration || 0) * 0.6)) { done.mx = { v: 1, ...p, src: 'mesure en direct', at: Date.now() }; putTrack(done); }
+      if (p && p.lufs != null && p.seconds >= Math.min(60, (done.duration || 0) * 0.6)) { done.mx = { v: 1, ...p, src: 'mesure en direct', at: Date.now() }; saveTrack(done); }
     });
   }
   tracker.ended(current());
