@@ -424,7 +424,7 @@ body.lib-open .dock { z-index: 36; }
 .np-art {
   position: relative; z-index: 2;
   width: min(76vw, 310px); aspect-ratio: 1;
-  border-radius: 22px; overflow: hidden;
+  border-radius: 22px;
   border: 1.5px solid color-mix(in srgb, var(--violet) 60%, #9aa0ff);
   box-shadow: 0 0 36px color-mix(in srgb, var(--violet) 55%, transparent), 0 0 90px color-mix(in srgb, var(--blue) 30%, transparent);
   transform: translateX(var(--sx, 0px)) rotateX(var(--rx, 0deg)) rotateY(calc(var(--ry, 0deg) + var(--sry, 0deg)));
@@ -436,8 +436,17 @@ body.lib-open .dock { z-index: 36; }
 .np-art.spring { transition: transform .6s cubic-bezier(.34, 1.56, .64, 1), opacity .35s ease; }
 .np-art.out { transition: transform .21s cubic-bezier(.55, 0, .9, .4), opacity .21s ease-in; }
 .np-art img { width: 100%; height: 100%; object-fit: cover; transform: scale(calc(1.02 + var(--bass, 0) * .035)); transition: transform .12s linear; }
+/* Découpe de la pochette : couche intérieure dédiée, aux coins arrondis.
+   Safari (iPhone) ne découpe pas correctement les enfants agrandis d'un élément animé en 3D avec overflow + coins
+   arrondis : les angles de l'image dépassaient du cadre pendant la lecture. Le masque force la découpe ; il est posé
+   sur cette couche intérieure pour ne pas couper la lueur (box-shadow) du cadre. */
+.np-art-clip {
+  position: absolute; inset: 0; border-radius: 20.5px; overflow: hidden;
+  isolation: isolate; -webkit-mask-image: -webkit-radial-gradient(white, black); mask-image: radial-gradient(white, black);
+  transform: translateZ(0);
+}
 /* Reflet lumineux qui glisse avec l'inclinaison */
-.np-art::after {
+.np-art-clip::after {
   content: ""; position: absolute; inset: -20%;
   background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .16) 48%, transparent 60%);
   transform: translateX(calc(var(--ry, 0deg) / 1deg * 2% + var(--sry, 0deg) / 1deg * 1%));
