@@ -130,7 +130,13 @@ const route = new AudioRoute({
 // (jamais de son doublé), puis rétabli par un fondu court quand SIMBA reprend la main (pas de saut ni de clic).
 audio.onSwitch = (toNative, phase) => {
   if (!engine.active) return;
-  if (toNative && phase === 'avant') engine.duckTo(0, 0);
+  if (toNative && phase === 'avant') {
+    if (document.hidden) {
+      // Sortie de l'app : SIMBA continue 0,6 s puis s'efface en 0,4 s (programmé dans le moteur audio)
+      const g = engine.duck.gain, now = engine.ctx.currentTime;
+      g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setValueAtTime(g.value, now + 0.6); g.linearRampToValueAtTime(0, now + 1.0);
+    } else engine.duckTo(0, 0);
+  }
   if (!toNative && phase === 'avant') engine.duckTo(0, 0);
   if (!toNative && phase === 'après') { engine.duckTo(1, 0.3); route.grace(3000); }
 };
