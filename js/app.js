@@ -464,7 +464,7 @@ function closeLibrary() {
   let g = null;
   const topEl = () => {
     const ov = overlayStack.at(-1);
-    if (ov) { if (ov === 'player') return null; const el = $(ov); return el.querySelector(BACK_SEL) ? { el, ov: true } : null; }
+    if (ov) { const el = $(ov); return el.querySelector(BACK_SEL) ? { el, ov: true } : null; } // lecteur compris (sa flèche ⌄ le ferme)
     const id = pushStack.at(-1);
     return id ? { el: $(id), ov: false } : null;
   };

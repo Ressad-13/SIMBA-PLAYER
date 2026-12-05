@@ -63,10 +63,24 @@ export class NowPlaying {
     let drag = null;
     this.hDrag = false;
     const anim = () => !document.documentElement.classList.contains('no-anim');
-    const setVars = (sx, sry, sop) => {
-      art.style.setProperty('--sx', `${sx}px`);
-      art.style.setProperty('--sry', `${sry}deg`);
-      art.style.setProperty('--sop', sop);
+    // Le disque vinyle suit la pochette (même déplacement, même transition, petite rotation comme s'il roulait)
+    const disc = stage.querySelector('.np-disc');
+    const both = [art, disc].filter(Boolean);
+    this.cls = (name, on) => both.forEach((el) => el.classList.toggle(name, on));
+    const apply = (sx, sry, sop) => {
+      for (const el of both) {
+        el.style.setProperty('--sx', `${sx}px`);
+        el.style.setProperty('--sry', `${sry}deg`);
+        el.style.setProperty('--sop', sop);
+      }
+      disc?.style.setProperty('--srot', `${(sx * 0.35).toFixed(1)}deg`);
+    };
+    // Pendant le geste : une mise à jour par image affichée (fluidité), pas à chaque événement du doigt
+    let pending = null, raf = 0;
+    const setVars = (sx, sry, sop, now = false) => {
+      if (now) { cancelAnimationFrame(raf); raf = 0; pending = null; apply(sx, sry, sop); return; }
+      pending = [sx, sry, sop];
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pending) apply(...pending); pending = null; });
     };
     const hints = (p) => {
       stage.style.setProperty('--hint-next', Math.max(0, -p * 1.8).toFixed(2));
@@ -79,6 +93,7 @@ export class NowPlaying {
       if (e.button > 0 || !e.isPrimary || !this.api.hasTrack()) return;
       if (this.api.swipeEnabled && !this.api.swipeEnabled()) return;
       if (e.target.closest('button, .seek, .np-lyrics, .np-vinyl, a, input')) return;
+      if (e.clientX < 28) return; // bord gauche réservé au geste « retour » (fermer le lecteur)
       drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mode: null, dx: 0, vx: 0, lx: e.clientX, lt: performance.now() };
     });
     const move = (e) => {
@@ -88,7 +103,7 @@ export class NowPlaying {
         if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           drag.mode = 'h';
           this.hDrag = true;
-          art.classList.add('dragging');
+          this.cls('dragging', true);
           meta?.classList.add('dragging');
           try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
         } else if (Math.abs(dy) > 10) { drag = null; return; } // défilement vertical : on laisse faire
@@ -108,7 +123,7 @@ export class NowPlaying {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag; drag = null;
       if (d.mode !== 'h') return;
-      art.classList.remove('dragging');
+      this.cls('dragging', false);
       meta?.classList.remove('dragging');
       setTimeout(() => { this.hDrag = false; }, 50);
       const w = art.offsetWidth || 300;
@@ -116,10 +131,10 @@ export class NowPlaying {
       hints(0);
       if (!commit) {
         // Retour élastique
-        art.classList.add('spring');
-        setVars(0, 0, 1);
+        this.cls('spring', true);
+        setVars(0, 0, 1, true);
         if (meta) { meta.style.transform = ''; meta.style.opacity = ''; }
-        setTimeout(() => art.classList.remove('spring'), 600);
+        setTimeout(() => this.cls('spring', false), 600);
         return;
       }
       this.changeTrack(d.dx < 0 ? 'next' : 'prev', w);
@@ -158,23 +173,23 @@ export class NowPlaying {
     const meta = this.meta;
     const sign = dir === 'next' ? -1 : 1;
     const go = () => (dir === 'next' ? this.api.next() : this.api.previous());
-    if (!this.anim()) { this.setVars(0, 0, 1); if (meta) { meta.style.transform = ''; meta.style.opacity = ''; } go(); return; }
-    art.classList.add('out');
-    this.setVars(sign * w * 1.25, sign * 30, 0);
+    if (!this.anim()) { this.setVars(0, 0, 1, true); if (meta) { meta.style.transform = ''; meta.style.opacity = ''; } go(); return; }
+    this.cls('out', true);
+    this.setVars(sign * w * 1.25, sign * 30, 0, true);
     if (meta) { meta.style.transition = 'transform .2s ease-in, opacity .2s ease-in'; meta.style.transform = `translateX(${sign * 60}px)`; meta.style.opacity = 0; }
     setTimeout(() => {
       go();
       // Entrée depuis le côté opposé
-      art.classList.remove('out');
-      art.classList.add('dragging');
-      this.setVars(-sign * w * (viaButton ? 0.4 : 0.6), -sign * 18, 0);
+      this.cls('out', false);
+      this.cls('dragging', true);
+      this.setVars(-sign * w * (viaButton ? 0.4 : 0.6), -sign * 18, 0, true);
       if (meta) { meta.style.transition = 'none'; meta.style.transform = `translateX(${-sign * 50}px)`; }
       void art.offsetWidth;
-      art.classList.remove('dragging');
-      art.classList.add('spring');
-      this.setVars(0, 0, 1);
+      this.cls('dragging', false);
+      this.cls('spring', true);
+      this.setVars(0, 0, 1, true);
       if (meta) { meta.style.transition = ''; meta.style.transform = ''; meta.style.opacity = ''; }
-      setTimeout(() => art.classList.remove('spring'), 650);
+      setTimeout(() => this.cls('spring', false), 650);
     }, 210);
   }
 

@@ -437,14 +437,13 @@ body.lib-open .dock { z-index: 36; }
 .np-art.spring { transition: transform .6s cubic-bezier(.34, 1.56, .64, 1), opacity .35s ease; }
 .np-art.out { transition: transform .21s cubic-bezier(.55, 0, .9, .4), opacity .21s ease-in; }
 .np-art img { width: 100%; height: 100%; object-fit: cover; transform: scale(calc(1.02 + var(--bass, 0) * .035)); transition: transform .12s linear; }
-/* Découpe de la pochette : couche intérieure dédiée, aux coins arrondis.
+/* Découpe de la pochette : couche intérieure dédiée (coins presque droits depuis v44 : plus besoin du masque,
+   coûteux à afficher pendant les animations sur iPhone).
    Safari (iPhone) ne découpe pas correctement les enfants agrandis d'un élément animé en 3D avec overflow + coins
    arrondis : les angles de l'image dépassaient du cadre pendant la lecture. Le masque force la découpe ; il est posé
    sur cette couche intérieure pour ne pas couper la lueur (box-shadow) du cadre. */
 .np-art-clip {
   position: absolute; inset: 0; border-radius: 20.5px; overflow: hidden;
-  isolation: isolate; -webkit-mask-image: -webkit-radial-gradient(white, black); mask-image: radial-gradient(white, black);
-  transform: translateZ(0);
 }
 /* Reflet lumineux qui glisse avec l'inclinaison */
 .np-art-clip::after {
@@ -1753,6 +1752,9 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 #player .np-stage > .np-art { z-index: 3; }
 .np-disc {
   position: absolute; z-index: 2; pointer-events: none;
+  /* Suit la pochette quand on change de chanson (mêmes variables, mêmes transitions) */
+  transform: translateX(var(--sx, 0px)) rotate(var(--srot, 0deg)); opacity: var(--sop, 1);
+  transition: transform .45s cubic-bezier(.22, 1, .36, 1), opacity .3s ease; will-change: transform;
   width: calc(var(--artw) * .92); aspect-ratio: 1; border-radius: 50%;
   left: calc(50% - var(--artw) * .395); top: calc(50% - var(--artw) * .46);
   background: radial-gradient(circle, #111 0 5%, #c9a54a 5.2% 15%, #222 15.5% 17%, #1a1a1d 17.5% 98%, #3a3a40 99%);
@@ -1767,3 +1769,9 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 /* Import de plusieurs dossiers (iPhone : dossiers compressés) */
 .zip-steps { margin: 6px 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.55; color: #dfe2ff; }
 .zip-steps li + li { margin-top: 6px; }
+.np-disc.dragging { transition: none; }
+.np-disc.spring { transition: transform .6s cubic-bezier(.34, 1.56, .64, 1), opacity .35s ease; }
+.np-disc.out { transition: transform .21s cubic-bezier(.55, 0, .9, .4), opacity .21s ease-in; }
+/* Lecteur : jamais de défilement horizontal (le fond animé déborde de 22 px) ; le navigateur ne capte pas le geste horizontal */
+#player { overflow-x: hidden; overscroll-behavior-x: none; }
+#player .np-stage { touch-action: pan-y; }
