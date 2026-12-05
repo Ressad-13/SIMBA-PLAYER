@@ -348,9 +348,11 @@ sheet.addEventListener('click', (e) => {
 const pushStack = [];
 const overlayStack = [];
 const collStack = [];
+let collFromDrawer = false; // collection ouverte depuis un dossier de la fenêtre latérale : le retour y ramène
 
 function showTab(tab) {
   closeLibrary();
+  collFromDrawer = false;
   state.tab = tab;
   while (pushStack.length) hidePush(pushStack.pop());
   collStack.length = 0;
@@ -388,6 +390,7 @@ function back() {
   if (!id) { showTab('home'); return; }
   if (id === 'screen-collection') collStack.length = 0;
   hidePush(id);
+  if (id === 'screen-collection' && collFromDrawer) { collFromDrawer = false; openLibrary(); }
 }
 
 /* Bibliothèque (« Mes titres ») : fenêtre latérale par-dessus l'écran en cours, qui reste intact dessous.
@@ -398,10 +401,21 @@ function openLibrary() {
   libOpen = true;
   const el = $('screen-library'), scrim = $('libScrim');
   renderLibrary();
+  renderFolders();
   el.hidden = false; scrim.hidden = false;
   el.scrollTop = 0;
   $('libSide').setAttribute('aria-expanded', 'true');
   requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('in'); scrim.classList.add('in'); }));
+}
+/** Nombre d'éléments de chaque dossier de la fenêtre latérale. */
+function renderFolders() {
+  const n = (v, one, many) => `${v} ${v > 1 ? many : one}`;
+  const set = (k, txt) => { const el = document.querySelector(`[data-fcount="${k}"]`); if (el) el.textContent = txt; };
+  set('playlists', n(playlists.length, 'playlist', 'playlists'));
+  set('artists', n(groupBy('artist', 'Artiste inconnu').length, 'artiste', 'artistes'));
+  set('albums', n(groupBy('album', 'Singles').length, 'album', 'albums'));
+  set('genres', n(groupBy('genre', 'Non classé').length, 'genre', 'genres'));
+  set('videos', n(state.tracks.filter((t) => t.kind === 'video').length, 'vidéo', 'vidéos'));
 }
 function closeLibrary() {
   if (!libOpen) return;
@@ -438,6 +452,8 @@ function closeOverlay() {
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-lib-open]')) { libOpen ? closeLibrary() : openLibrary(); return; }
   if (e.target.closest('[data-lib-close]')) { closeLibrary(); return; }
+  const folder = e.target.closest('[data-folder]');
+  if (folder) { closeLibrary(); openCollection(folder.dataset.folder, true); collFromDrawer = true; return; }
   const go = e.target.closest('[data-tab-go]');
   if (go && go.dataset.tabGo === 'library') {
     if (go.closest('.sec-head')) state.sort = 'recent';
@@ -594,7 +610,7 @@ function emptyLib(title = 'Rien ici pour l’instant', text = 'Importe ta musiqu
 
 const collEl = $('screen-collection');
 function openCollection(type, fresh) {
-  if (fresh) collStack.length = 0;
+  if (fresh) { collStack.length = 0; collFromDrawer = false; }
   collStack.push(type);
   renderCollection();
   push('screen-collection');
@@ -1275,6 +1291,7 @@ async function toggleFavorite(id = state.currentId) {
 function refreshAll() {
   renderHome();
   if (state.tab === 'library' || libOpen) renderLibrary();
+  if (libOpen) renderFolders();
   if (state.tab === 'settings') settingsView.render();
   if (collStack.length) renderCollection();
   renderNowPlaying();
