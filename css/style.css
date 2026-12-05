@@ -517,6 +517,8 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .act-lab small { font-size: 11px; color: #a9aed3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .act-lab.on > span { color: var(--cyan); filter: drop-shadow(0 0 8px var(--glow-c)); }
 .act-lab.on small { color: var(--cyan); }
+.act-lab.act-eq > b { height: 26px; display: grid; place-items: center; font-size: 16px; font-weight: 800; color: #f0f1ff; }
+.act-lab#vizModeBtn > span { color: var(--cyan); filter: drop-shadow(0 0 6px var(--glow-c)); }
 #vizModeBtn { color: var(--cyan); filter: drop-shadow(0 0 6px var(--glow-c)); }
 
 /* ---------- Sound Intelligence ---------- */
