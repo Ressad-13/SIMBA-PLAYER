@@ -449,6 +449,66 @@ function closeLibrary() {
   }, { passive: true });
 }
 
+/*
+ * Retour par glissement depuis le bord gauche, comme sur iPhone : sur un écran empilé ou une fenêtre qui a une
+ * flèche retour, l'écran suit le doigt ; relâché assez loin (ou d'un geste rapide), il part vers la droite et
+ * l'action de sa flèche retour est exécutée (même comportement que le bouton) ; sinon il revient en place.
+ */
+{
+  const BACK_SEL = '[data-back], [data-exp-back], [data-close]';
+  let g = null;
+  const topEl = () => {
+    const ov = overlayStack.at(-1);
+    if (ov) { if (ov === 'player') return null; const el = $(ov); return el.querySelector(BACK_SEL) ? { el, ov: true } : null; }
+    const id = pushStack.at(-1);
+    return id ? { el: $(id), ov: false } : null;
+  };
+  const pos = (o, dx) => (o.ov ? `translate(calc(-50% + ${dx}px), 0)` : `translateX(calc(-50% + ${dx}px))`);
+  document.addEventListener('touchstart', (e) => {
+    g = null;
+    if (e.touches.length !== 1 || libOpen || sheet.classList.contains('open')) return;
+    const t = e.touches[0];
+    if (t.clientX > 24) return;
+    const o = topEl();
+    if (o) g = { ...o, x: t.clientX, y: t.clientY, t: performance.now(), dx: 0, lock: null };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) g.lock = dx > Math.abs(dy) ? 'h' : 'v';
+    if (g.lock === 'v') { g = null; return; }
+    if (g.lock !== 'h') return;
+    e.preventDefault(); // pas de défilement pendant le geste
+    g.dx = Math.max(0, dx);
+    g.el.style.transition = 'none';
+    g.el.style.transform = pos(g, g.dx);
+    g.el.style.boxShadow = '-12px 0 30px rgba(0, 0, 0, .45)';
+  }, { passive: false });
+  const end = () => {
+    if (!g) return;
+    const o = g; g = null;
+    if (o.lock !== 'h') return;
+    const w = o.el.offsetWidth || innerWidth, v = o.dx / Math.max(1, performance.now() - o.t);
+    o.el.style.boxShadow = '';
+    const go = o.dx > w * 0.35 || (v > 0.5 && o.dx > 40);
+    if (!go) { o.el.style.transition = 'transform .25s ease-out'; o.el.style.transform = ''; setTimeout(() => { o.el.style.transition = ''; }, 300); return; }
+    // Même action que la flèche retour de l'écran (sinon retour standard)
+    const btn = [...o.el.querySelectorAll(BACK_SEL)].find((b) => b.offsetParent !== null);
+    if (btn) btn.click(); else if (o.ov) closeOverlay(); else back();
+    if (o.el.classList.contains('in')) {
+      // L'écran reste affiché (ex. niveau précédent d'une collection, vue simple du Studio) : il revient en place
+      o.el.style.transition = 'transform .25s ease-out'; o.el.style.transform = '';
+      setTimeout(() => { o.el.style.transition = ''; }, 300);
+    } else {
+      o.el.style.transition = 'transform .25s ease-out';
+      o.el.style.transform = o.ov ? 'translate(50%, 0)' : 'translateX(50%)';
+      setTimeout(() => { o.el.style.transition = ''; o.el.style.transform = ''; }, 450);
+    }
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', end, { passive: true });
+}
+
 const views = {};
 function openOverlay(name) {
   if (overlayStack.at(-1) === name) return;
