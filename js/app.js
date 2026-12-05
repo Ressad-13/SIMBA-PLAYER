@@ -450,6 +450,7 @@ function closeOverlay() {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-studio-open]')) { openMaster(); return; }
   if (e.target.closest('[data-lib-open]')) { libOpen ? closeLibrary() : openLibrary(); return; }
   if (e.target.closest('[data-lib-close]')) { closeLibrary(); return; }
   const folder = e.target.closest('[data-folder]');

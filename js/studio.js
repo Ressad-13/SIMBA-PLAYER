@@ -33,7 +33,8 @@ export class SoundStudio {
     });
   }
 
-  open() { this.render(); this.start(); }
+  /** Ouverture : toujours sur la vue simple (les réglages avancés restent à un geste). */
+  open() { this.view = 'simple'; this.render(); this.start(); }
   close() { cancelAnimationFrame(this.raf); this.raf = 0; }
 
   status() {
@@ -50,6 +51,7 @@ export class SoundStudio {
   }
 
   render() {
+    if (this.view !== 'advanced') { this.renderSimple(); return; }
     const S = this.S, t = this.api.current(), st = this.api.mastering.state || {};
     const mx = t?.mx;
     const [cls, txt] = this.status();
@@ -168,6 +170,78 @@ export class SoundStudio {
       </section>`;
     this.canvas = this.root.querySelector('.ms-canvas');
     this.tick(true);
+  }
+
+  /**
+   * Vue simple : l'essentiel, en langage clair.
+   * Un choix (Auto / Original), trois curseurs pour ce morceau, la comparaison avec l'original,
+   * ce que SIMBA a fait (en une ou deux phrases), le volume homogène. Tout le reste : « Réglages avancés ».
+   */
+  renderSimple() {
+    const S = sound.master, t = this.api.current(), st = this.api.mastering.state || {};
+    const [cls, txt] = this.status();
+    const mode = simMode();
+    const orig = !S.on || mode === 'original';
+    const auto = S.on && (mode === 'auto' || mode === 'hybrid');
+    const trim = t?.sip?.user?.eq || [0, 0, 0, 0];
+    const sliders = [['Graves', 0], ['Voix', 2], ['Aigus', 3]];
+    const lines = this.plainSummary(t, st, orig);
+    this.root.innerHTML = `
+      <header class="bar-head"><button class="circle-btn" data-back aria-label="Retour">${I.back}</button><h1>SIMBA SOUND STUDIO</h1>
+        <span class="head-spacer"></span></header>
+      <p class="ms-status ${cls}" data-mstatus>${esc(txt)}</p>
+
+      <section class="card ms-ab easy-now">
+        <div class="ms-now"><small>EN COURS</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
+        <div class="ms-profiles easy-modes">
+          <button class="ms-prof${auto ? ' on' : ''}" data-easy-mode="auto"><b>AUTO</b><small>Le meilleur son pour chaque morceau</small></button>
+          <button class="ms-prof${orig ? ' on' : ''}" data-easy-mode="original"><b>ORIGINAL</b><small>Le son tel qu’il a été enregistré</small></button>
+        </div>
+        ${mode === 'manual' && S.on ? '<p class="note small">Mode MANUAL actif (réglages avancés). Choisis AUTO ou ORIGINAL pour revenir au mode simple.</p>' : ''}
+      </section>
+
+      ${auto ? `<h3 class="sub-title">Ce que SIMBA a fait</h3>
+      <section class="card pad easy-sum">${lines.map((l) => `<p class="${l.cls || ''}">${esc(l.txt)}</p>`).join('')}</section>` : ''}
+
+      <h3 class="sub-title">À ton goût, pour ce morceau</h3>
+      <section class="card pad">
+        ${sliders.map(([l, i]) => `<label class="range-row"><span>${l}<b data-out>${trim[i] > 0 ? '+' : ''}${trim[i]} dB</b></span><input type="range" min="-4" max="4" step="0.5" value="${trim[i]}" data-easy-trim="${i}" ${t && auto ? '' : 'disabled'}></label>`).join('')}
+        ${!t ? '<p class="note small">Lance un morceau pour l’ajuster.</p>' : !auto ? '<p class="note small">Choisis AUTO pour ajuster ce morceau.</p>'
+          : trim.some((x) => x) ? '<button class="outline-btn wide" data-easy-reset>Revenir au réglage de SIMBA</button>' : '<p class="note small">Enregistré pour ce morceau uniquement.</p>'}
+      </section>
+
+      <button class="ab-btn easy-ab${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && !orig ? '' : 'disabled'}>
+        <span class="ab-a">ORIGINAL</span><span class="ab-b">SIMBA</span><i></i></button>
+      <p class="note small easy-abnote">Compare au même volume, pour juger le son et non la puissance.</p>
+
+      <section class="card pad">
+        <label class="sw-row"><span class="sw-text">Volume égal entre les morceaux<small>Plus besoin de toucher au volume d’un titre à l’autre</small></span><input type="checkbox" class="switch" data-easy-vol ${S.target != null ? 'checked' : ''} ${S.on ? '' : 'disabled'}></label>
+      </section>
+
+      <button class="outline-btn wide easy-adv" data-easy-adv>Réglages avancés</button>`;
+    this.canvas = null;
+  }
+
+  /** Résumé en langage clair des traitements actifs pour ce morceau (et de ce qui ne peut pas être réparé). */
+  plainSummary(t, st, orig) {
+    if (!t) return [{ txt: 'Lance un morceau : SIMBA l’analyse et l’ajuste automatiquement.' }];
+    if (orig) return [];
+    if (!t.mx?.bands && t.kind !== 'video') return [{ txt: 'Analyse du morceau en cours…' }];
+    const m = st.modules || {};
+    const say = { eq: 'Aigus rééquilibrés', bass: 'Graves rééquilibrés', vocal: 'Voix rendue plus claire', dyn: 'Dureté adoucie quand elle apparaît',
+      deess: 'Sifflantes (s, ch) adoucies', img: 'Stéréo stabilisée (meilleure écoute sur une seule enceinte)' };
+    const done = Object.keys(say).filter((k) => m[k]?.on).map((k) => say[k]);
+    const out = [];
+    const g = st.params?.gain;
+    if (done.length) out.push({ txt: `${done.join(' · ')}.` });
+    if (m.norm?.on && g != null && Math.abs(g) >= 0.5) out.push({ txt: `Volume ${g > 0 ? 'remonté' : 'baissé'} de ${Math.abs(g).toFixed(1).replace('.', ',')} dB, sans saturation.` });
+    if (!out.length) out.push({ txt: 'Ce morceau sonne déjà bien : SIMBA le laisse tel quel.', cls: 'ok' });
+    const qc = validQc(t, this.api.si?.gpFor(t));
+    if (qc) out.push({ txt: qc.verdict === 'improved' ? '✓ Vérifié : amélioration mesurée.' : '✓ Vérifié : aucune dégradation.', cls: 'ok' });
+    const iss = (st.issues || []).join(' ');
+    if (/compressé avec pertes/.test(iss)) out.push({ txt: 'Fichier compressé : les aigus perdus ne peuvent pas être recréés.', cls: 'dim' });
+    else if (/Écrêtage/.test(iss)) out.push({ txt: 'Fichier saturé à l’origine : ce défaut ne peut pas être réparé.', cls: 'dim' });
+    return out;
   }
 
   /** AUTO / HYBRID : décisions module par module pour ce morceau, avec la raison mesurée. */
@@ -362,7 +436,16 @@ export class SoundStudio {
   async click(e) {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset, S = this.S, a = this.api;
-    if ('back' in d) { a.back(); return; }
+    if ('back' in d) { if (this.view === 'advanced') { this.view = 'simple'; this.render(); this.root.scrollTop = 0; } else a.back(); return; }
+    if ('easyAdv' in d) { this.view = 'advanced'; this.render(); this.root.scrollTop = 0; return; }
+    if (d.easyMode) {
+      // AUTO garde les ajustements du morceau (HYBRID) s'il en a ; ORIGINAL : son d'origine
+      S.on = true;
+      const t = a.current();
+      S.sim = d.easyMode === 'original' ? 'original' : t?.sip?.user?.eq?.some((x) => x) ? 'hybrid' : 'auto';
+      a.mastering.ab(false); this.commit(); return;
+    }
+    if ('easyReset' in d) { const t = a.current(); if (t?.sip?.user) { delete t.sip.user.eq; a.saveSip(t); } if (S.sim === 'hybrid' && !Object.keys(t?.sip?.user?.mods || {}).length) S.sim = 'auto'; this.commit(); return; }
     if ('ab' in d) { a.mastering.ab(!a.mastering.abOn); this.render(); a.onChange(); return; }
     if (d.mprof) { S.profile = d.mprof; a.mastering.ab(false); this.commit(); return; }
     if (d.msim) { S.sim = d.msim; a.mastering.ab(false); this.commit(); return; }
@@ -433,6 +516,17 @@ export class SoundStudio {
     if (d.mpreserve !== undefined) { S.preserve = el.checked; this.commit(); return; }
     if (d.mlight !== undefined) { S.light = el.checked; this.commit(); return; }
     if (d.mqc !== undefined) { S.qc = el.checked; this.commit(); return; }
+    if (d.easyVol !== undefined) { S.target = el.checked ? -14 : null; this.commit(); return; }
+    if (d.easyTrim !== undefined) {
+      const t = this.api.current(); if (!t) return;
+      const v = Number(el.value); if (out) out.textContent = `${v > 0 ? '+' : ''}${v} dB`;
+      t.sip = t.sip || {}; t.sip.user = t.sip.user || {}; t.sip.user.eq = t.sip.user.eq || [0, 0, 0, 0]; t.sip.user.eq[+d.easyTrim] = v;
+      // Un réglage propre au morceau = mode HYBRID (recommandations de SIMBA + tes ajustements)
+      if (sound.master.sim !== 'hybrid') { sound.master.sim = 'hybrid'; saveSound(); }
+      this.api.mastering.update();
+      if (commit) { this.api.saveSip(t); this.commit(); }
+      return;
+    }
     if (d.mgenre !== undefined && commit) { S.genre = el.value; this.commit(); return; }
     if (d.mceil !== undefined) { S.ceiling = Number(el.value); if (out) out.textContent = `${S.ceiling} dBTP`; if (commit) this.commit(false); return; }
     if (d.mamt) { const v = Number(el.value); if (out) out.textContent = `${v} %`; S.mods[d.mamt] = { ...S.mods[d.mamt], amt: v / 100 }; if (commit) this.commit(false); return; }
