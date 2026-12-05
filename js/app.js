@@ -363,6 +363,7 @@ function showTab(tab) {
   });
   document.querySelectorAll('.tab').forEach((t) => { const on = t.dataset.tabGo === tab; t.classList.toggle('active', on); if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   if (tab === 'library') renderLibrary();
+  if (tab === 'search') { renderSearch(); searchInput.focus(); } // clavier ouvert directement
   if (tab === 'stats') statsView.render();
   if (tab === 'settings') settingsView.render();
   scrollTo(0, 0);
@@ -603,7 +604,7 @@ $('recentRow').addEventListener('click', (e) => {
 const searchInput = $('searchInput');
 function renderSearch() {
   const q = searchInput.value.trim().toLowerCase();
-  $('homeBrowse').hidden = !!q;
+  $('searchHint').hidden = !!q;
   $('searchResults').hidden = !q;
   if (!q) return;
   const words = q.split(/\s+/);
@@ -1730,7 +1731,7 @@ document.addEventListener('keydown', (e) => {
 const statsView = new StatsView($('screen-stats'), {
   artFor,
   back: () => showTab('home'),
-  search: () => { showTab('home'); searchInput.focus(); },
+  search: () => showTab('search'),
   play: (id) => byId(id) && playFrom(sortedTracks('recent').map((t) => t.id), id),
   recap: () => openRecap({ artFor }),
 });

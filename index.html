@@ -65,11 +65,6 @@
         <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
       </header>
 
-      <label class="search">
-        <span data-i="search"></span>
-        <input id="searchInput" type="search" placeholder="Rechercher un titre, artiste..." autocomplete="off" enterkeyhint="search">
-      </label>
-
       <div id="homeBrowse">
         <button class="sl-entry studio-entry" data-studio-open>
           <span class="sl-entry-icon" data-i="sparkles"></span>
@@ -101,6 +96,16 @@
         <div id="recentRow" class="h-scroll"></div>
       </div>
 
+    </section>
+
+    <!-- ============ RECHERCHE (onglet) ============ -->
+    <section id="screen-search" class="screen" data-tab="search" hidden>
+      <header class="page-head"><h1>Rechercher</h1></header>
+      <label class="search">
+        <span data-i="search"></span>
+        <input id="searchInput" type="search" placeholder="Rechercher un titre, artiste..." autocomplete="off" enterkeyhint="search">
+      </label>
+      <p id="searchHint" class="search-hint">Titres, artistes, albums et genres de ta bibliothèque.</p>
       <div id="searchResults" class="track-rows" hidden></div>
     </section>
 
@@ -162,6 +167,7 @@
     </div>
     <nav class="tabbar" aria-label="Navigation">
       <button class="tab active" data-tab-go="home" aria-current="page"><span data-i="home"></span>Accueil</button>
+      <button class="tab" data-tab-go="search"><span data-i="search"></span>Rechercher</button>
       <button class="tab" data-tab-go="stats"><span data-i="bars"></span>Statistiques</button>
       <button class="tab" data-tab-go="settings"><span data-i="gear"></span>Paramètres</button>
     </nav>
