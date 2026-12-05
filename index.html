@@ -179,6 +179,12 @@
     <header class="ov-head">
       <button class="circle-btn" data-close data-i="down" aria-label="Réduire le lecteur"></button>
       <div class="ov-title"><span>Lecture en cours</span><small id="formatBadge"></small></div>
+      <!-- Vidéos : le sélecteur VIDEO / AUDIO prend la place du titre, dans l'en-tête (la page ne bouge plus) -->
+      <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Mode de lecture" hidden>
+        <i class="ms-thumb" aria-hidden="true"></i>
+        <button role="radio" data-vmode="video" aria-label="Vidéo"><span data-i="film"></span>VIDEO</button>
+        <button role="radio" data-vmode="audio" aria-label="Audio seul"><span data-i="note"></span>AUDIO</button>
+      </div>
       <!-- Menu unique : le bouton « ⋯ » à côté du titre (celui-ci reste disponible pour le code, masqué) -->
       <button class="plain-btn" id="trackMenuBtn" data-i="more" aria-label="Menu de lecture" hidden></button>
       <!-- Minuteur et Paroles : en haut à droite (choix de l'utilisateur) -->
@@ -188,11 +194,6 @@
       </div>
     </header>
 
-    <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Mode de lecture" hidden>
-      <i class="ms-thumb" aria-hidden="true"></i>
-      <button role="radio" data-vmode="video"><span data-i="film"></span>VIDEO</button>
-      <button role="radio" data-vmode="audio"><span data-i="note"></span>AUDIO ONLY</button>
-    </div>
     <div class="np-stage">
       <canvas class="np-scene" id="npScene" aria-hidden="true"></canvas>
       <canvas class="np-scene gl" id="npSceneGL" aria-hidden="true" hidden></canvas>
