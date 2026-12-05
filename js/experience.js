@@ -4,6 +4,7 @@
 
 import { esc } from './util.js';
 import { I } from './icons.js';
+import { flush as flushStats } from './stats.js';
 
 const MOODS = {
   energy: {
@@ -186,6 +187,7 @@ export class ExperienceView {
   }
 
   dnaHTML(tracks) {
+    flushStats(); // secondes d'écoute en mémoire enregistrées avant lecture
     const stats = safeRead('simba:stats', { days: {} });
     const listening = new Map();
 
@@ -291,6 +293,7 @@ export class ExperienceView {
     const tracks = this.tracks();
     if (!tracks.length) return;
 
+    flushStats(); // secondes d'écoute en mémoire enregistrées avant lecture
     const stats = safeRead('simba:stats', { days: {} });
     const score = new Map();
 

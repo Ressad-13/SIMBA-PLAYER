@@ -15,6 +15,15 @@ function load() {
   return { days: {} };
 }
 
+/**
+ * Données à jour : les secondes d'écoute encore en mémoire sont d'abord enregistrées, puis relues.
+ * (Avant : relecture directe du stockage → jusqu'à 10 s d'écoute perdues à chaque calcul.)
+ */
+function sync() { flush(); data = load(); }
+
+/** Après une restauration : adopte les statistiques restaurées (rien d'ancien ne sera réécrit par-dessus). */
+export function adoptStoredStats() { data = load(); dirty = false; }
+
 export function flush() {
   if (!dirty) return;
   try { localStorage.setItem(KEY, JSON.stringify(data)); dirty = false; } catch { /* stockage plein */ }
@@ -22,7 +31,7 @@ export function flush() {
 
 /** Identifiants des titres les plus écoutés sur `days` jours (pour le mix et la playlist « Plus écoutés »). */
 export function topTrackIds(days = 60, limit = 50) {
-  data = load();
+  sync();
   const since = new Date(); since.setDate(since.getDate() - days);
   const sinceKey = dayKey(since);
   const m = new Map();
@@ -161,7 +170,7 @@ function aggregate(period, offset = 0) {
 /** Données de la rétrospective d'une année. */
 export function recapData(year = new Date().getFullYear()) {
   flush();
-  data = load();
+  sync();
   const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   const tracks = new Map(), months = new Array(12).fill(0), weekdays = new Array(7).fill(0);
@@ -226,7 +235,7 @@ export class StatsView {
 
   render() {
     flush();
-    data = load();
+    sync();
     const cur = aggregate(this.period);
     const prev = aggregate(this.period, 1);
     const change = prev.total >= 60 ? Math.round(((cur.total - prev.total) / prev.total) * 100) : null;
@@ -320,7 +329,7 @@ function timeCapsule(artFor) {
 /** Fusion de statistiques (synchronisation) : on garde le maximum par jour et par titre. */
 export function mergeStats(other) {
   if (!other?.days) return 0;
-  data = load();
+  sync();
   let n = 0;
   for (const [k, day] of Object.entries(other.days)) {
     const mine = data.days[k] || (data.days[k] = {});
