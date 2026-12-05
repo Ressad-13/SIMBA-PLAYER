@@ -237,13 +237,14 @@
       <button id="repeatBtn" class="ctl" data-i="repeat" aria-label="Répéter"></button>
     </div>
 
-    <!-- Actions principales, avec libellés. Égaliseur et style du visualiseur : dans le menu « ⋯ » -->
+    <!-- Actions, avec libellés (ordre d'origine : Son, EQ, visualiseur, paroles, file d'attente ; + minuteur) -->
     <div class="np-actions labeled">
-      <button class="act-lab" id="lyricsBtn" aria-label="Paroles"><span data-i="lyrics"></span><small>Paroles</small></button>
       <button class="act-lab" data-studio-open aria-label="SIMBA Sound Studio : tout le son"><span data-i="headphones"></span><small>Son</small></button>
+      <button class="act-lab act-eq" data-overlay="eq" aria-label="Égaliseur"><b>EQ</b><small>Égaliseur</small></button>
+      <button class="act-lab" id="vizModeBtn" aria-label="Style du visualiseur"><span data-i="wave"></span><small>Visuel</small></button>
+      <button class="act-lab" id="lyricsBtn" aria-label="Paroles"><span data-i="lyrics"></span><small>Paroles</small></button>
+      <button class="act-lab" id="queueBtn" aria-label="File d'attente"><span data-i="list"></span><small>File</small></button>
       <button class="act-lab" id="sleepBtn" aria-label="Minuteur de sommeil"><span data-i="moon"></span><small id="sleepLab">Minuteur</small></button>
-      <button class="act-lab" id="queueBtn" aria-label="File d'attente"><span data-i="list"></span><small>File d’attente</small></button>
-      <button class="act-icon" id="vizModeBtn" data-i="wave" aria-label="Style du visualiseur" hidden></button>
     </div>
   </section>
 
