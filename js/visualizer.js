@@ -6,6 +6,7 @@
 
 const ctxRef = { features: null, loop: null };
 export function setVisualContext(features, loop) { ctxRef.features = features; ctxRef.loop = loop; }
+export const visualContext = () => ctxRef;
 
 export const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 

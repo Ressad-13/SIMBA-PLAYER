@@ -229,7 +229,11 @@
       <button id="npMore" class="circle-btn small" data-i="dots" aria-label="Menu : titre, lecture, fonctions"></button>
     </div>
 
-    <canvas id="npViz" class="np-viz"></canvas>
+    <!-- Waveform sous le titre : toucher pour changer de style ou la masquer (la place reste la même) -->
+    <div class="np-viz-wrap" id="npVizWrap" role="button" tabindex="0" aria-label="Changer ou masquer la waveform" aria-haspopup="true">
+      <canvas id="npViz" class="np-viz"></canvas>
+      <canvas id="npViz3d" class="np-viz3d" aria-hidden="true" hidden></canvas>
+    </div>
     <div class="np-progress">
       <div class="seek" id="seek"><i class="seek-fill"></i><i class="seek-dot"></i></div>
       <div class="np-times"><span id="npCur">0:00</span><span id="npRem">-0:00</span></div>

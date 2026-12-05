@@ -1,7 +1,8 @@
 import { allTracks, putTrack, deleteTrack } from './db.js';
 import { readTags } from './tags.js';
 import { Engine, sound, saveSound } from './audio.js';
-import { Visualizer, setVisualContext } from './visualizer.js';
+import { Visualizer, setVisualContext, css as cssVar } from './visualizer.js';
+import { Waveform3D, STRIP_MODES, is3dStrip } from './waveform3d.js';
 import { FrameLoop, AudioFeatures } from './features.js';
 import { SceneRenderer, AmbientDriver, SCENE_MODES } from './scene.js';
 import { Tracker, StatsView, topTrackIds, recentlyPlayedIds, mergeStats } from './stats.js';
@@ -1707,12 +1708,34 @@ seek.addEventListener('pointerdown', (e) => {
   seek.addEventListener('pointercancel', up);
 });
 
-// Bande sous le titre : Spectrum Pro (ou barres / masquée, au choix dans Expérience visuelle)
+// Waveform sous le titre : 3D premium (verre, chrome, tubes de lumière), Spectre, Barres ou masquée.
+// Toucher la waveform ouvre le choix ; aussi dans Expérience visuelle. La place reste la même dans tous les cas.
+if (!STRIP_MODES[vizMode]) vizMode = 'glass';
+let wave3d = null, wave3dFailed = false;
+const stripColors = () => ({ tint: np.currentTint, violet: cssVar('--violet', '#8a3dff'), cyan: cssVar('--cyan', '#3cc8ff') });
 let npViz = makeStripViz();
 function makeStripViz() {
-  const v = new Visualizer($('npViz'), { style: vizMode === 'bars' ? 'bars' : 'spectrum', bars: vizMode === 'bars' ? 40 : 64 });
+  const cv = $('npViz'), cv3 = $('npViz3d');
+  // Mode Performance ou WebGL indisponible : la bande 2D « Spectre » prend le relais
+  if (is3dStrip(vizMode) && !prefs.performance && !wave3dFailed) {
+    if (!wave3d) {
+      wave3d = new Waveform3D(cv3, { mode: vizMode, colors: stripColors });
+      wave3d.onFail = () => { // contexte graphique perdu : repli propre, sans écran vide
+        wave3dFailed = true; wave3d = null; npViz.stop(); npViz = makeStripViz();
+        if (overlayStack.includes('player')) npViz.start();
+      };
+      if (!wave3d.ok) { wave3dFailed = true; wave3d = null; }
+    }
+    if (wave3d) {
+      wave3d.setMode(vizMode);
+      cv3.hidden = false; cv.classList.add('is3d'); cv.classList.remove('off');
+      return wave3d;
+    }
+  }
+  cv3.hidden = true; cv.classList.remove('is3d');
+  const v = new Visualizer(cv, { style: vizMode === 'bars' ? 'bars' : 'spectrum', bars: vizMode === 'bars' ? 40 : 64 });
   v.lowPower = prefs.performance;
-  $('npViz').classList.toggle('off', vizMode === 'off');
+  cv.classList.toggle('off', vizMode === 'off');
   return v;
 }
 function setStripMode(mode) {
@@ -1722,6 +1745,36 @@ function setStripMode(mode) {
   saveState();
   if (overlayStack.includes('player') && vizMode !== 'off') npViz.start();
 }
+
+/** Petit choix de waveform, ouvert en touchant la waveform (un choix ou un toucher ailleurs le ferme). */
+let stripPop = null, stripOut = null;
+function closeStripPopover() {
+  stripPop?.remove(); stripPop = null;
+  document.removeEventListener('click', stripOut, true);
+}
+function stripPopover(anchor) {
+  if (stripPop) { closeStripPopover(); return; }
+  const pop = document.createElement('div');
+  pop.className = 'sleep-pop strip-pop'; pop.setAttribute('role', 'menu');
+  pop.innerHTML = `<b>Waveform</b>${Object.entries(STRIP_MODES).map(([k, l]) => `<button role="menuitem" data-strip-pick="${k}" class="${k === vizMode ? 'on' : ''}">${l}${is3dStrip(k) ? '<small>3D</small>' : ''}</button>`).join('')}`;
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+  pop.style.top = `${r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(8, r.top - 8 - h)}px`;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+  pop.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-strip-pick]');
+    if (!b) return;
+    settingsView.setPref('strip', b.dataset.stripPick);
+    closeStripPopover();
+    toast(b.dataset.stripPick === 'off' ? 'Waveform masquée · touche sa place pour la remettre' : `Waveform : ${STRIP_MODES[b.dataset.stripPick]}`);
+  });
+  // Toucher ailleurs : ferme SANS déclencher ce qui est dessous (ex. ne met pas la musique en pause)
+  stripOut = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) { e.stopPropagation(); e.preventDefault(); closeStripPopover(); } };
+  setTimeout(() => document.addEventListener('click', stripOut, true), 0);
+  stripPop = pop;
+}
+$('npVizWrap').addEventListener('click', (e) => stripPopover(e.currentTarget));
+$('npVizWrap').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stripPopover(e.currentTarget); } });
 
 // Bouton visualiseur du lecteur : fait défiler les modes de la scène
 $('vizModeBtn').addEventListener('click', () => {
@@ -2377,6 +2430,7 @@ function startPlayerFx() {
   }
 }
 function stopPlayerFx() {
+  closeStripPopover();
   npViz.stop();
   videoView.deactivate();
   exitVideoFull();
@@ -2392,6 +2446,8 @@ function applyVisualPrefs() {
   npViz.lowPower = prefs.performance;
   if (views.intelligence?.viz) views.intelligence.viz.lowPower = prefs.performance;
   if (scene.mode !== prefs.scene) scene.setMode(prefs.scene);
+  // Mode Performance : la waveform 3D cède la place à la bande 2D (et revient quand on le désactive)
+  if (is3dStrip(vizMode) && (npViz instanceof Waveform3D) === !!prefs.performance) { npViz.stop(); npViz = makeStripViz(); }
   if (overlayStack.includes('player')) { stopPlayerFx(); startPlayerFx(); }
 }
 

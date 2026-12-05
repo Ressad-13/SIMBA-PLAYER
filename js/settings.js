@@ -3,13 +3,14 @@
 import { clearStats } from './stats.js';
 import { readBgLog } from './player.js';
 import { SCENE_MODES } from './scene.js';
+import { STRIP_MODES } from './waveform3d.js';
 import { esc, fmtDur } from './util.js';
 import { I } from './icons.js';
 import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '49 · lecteur : sélecteur vidéo dans l’en-tête'; // à faire évoluer avec le cache du service worker
+export const BUILD = '50 · waveform 3D premium'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -36,7 +37,7 @@ const DEFAULTS = {
   glow: 70,           // intensité lumineuse (0–100)
   density: 'medium',  // densité des particules : low | medium | high
   immersive: false,   // scène plein écran derrière tout le lecteur
-  strip: 'center',    // bande sous le titre : center (Spectrum Pro) | bars | off
+  strip: 'glass',     // waveform sous le titre : glass | chrome | tubes (3D premium) | center (Spectre) | bars | off
   motionArt: true,    // pochette animée (mouvement lent façon « motion artwork »)
   // Lyrics Studio
   lyricsSize: 'm',    // s | m | l
@@ -66,6 +67,8 @@ export const prefs = (() => {
     const st = JSON.parse(localStorage.getItem(KEY)) || {};
     const out = { ...base, ...st };
     for (const k of NESTED) out[k] = { ...base[k], ...(st[k] || {}) };
+    // v50 : la waveform 3D devient la bande par défaut (une seule fois ; un choix « Barres » ou « Masquée » est gardé)
+    if (!st.stripV50) { if (!st.strip || st.strip === 'center') out.strip = 'glass'; out.stripV50 = true; }
     return out;
   } catch { return base; }
 })();
@@ -444,9 +447,8 @@ export class SettingsView {
         <section class="card pad">
           <label class="range-row"><span>Intensité de la brume<b>${prefs.fog}%</b></span><input type="range" min="0" max="100" step="5" value="${prefs.fog}" data-range="fog"></label>
           <label class="range-row"><span>Intensité lumineuse<b>${prefs.glow}%</b></span><input type="range" min="20" max="100" step="5" value="${prefs.glow}" data-range="glow"></label>
-          <div class="sw-row"><span class="sw-text">Spectre sous le titre</span>
-            <div class="seg-mini wide">${[['center', 'Spectre'], ['bars', 'Barres'], ['off', 'Masqué']].map(([k, l]) => `<button data-strip="${k}" class="${prefs.strip === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-          </div>
+          <div class="sw-text">Waveform sous le titre<small>Aussi en touchant la waveform dans le lecteur</small></div>
+          <div class="scene-grid strip-grid">${Object.entries(STRIP_MODES).map(([k, l]) => `<button class="scene-chip${prefs.strip === k ? ' on' : ''}" data-strip="${k}" aria-pressed="${prefs.strip === k}">${l}</button>`).join('')}</div>
           <div class="sw-row"><span class="sw-text">Densité des particules<small>Mode Particle Universe</small></span>
             <div class="seg-mini wide">${[['low', 'Faible'], ['medium', 'Moyenne'], ['high', 'Élevée']].map(([k, l]) => `<button data-density="${k}" class="${prefs.density === k ? 'on' : ''}">${l}</button>`).join('')}</div>
           </div>
