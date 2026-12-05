@@ -503,7 +503,13 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .fav-btn.on { color: color-mix(in srgb, var(--violet) 70%, #ff4df0); filter: drop-shadow(0 0 10px var(--glow-v)); }
 
 .np-viz { display: block; width: 100%; height: 74px; margin-top: 10px; }
-.np-viz.off { visibility: hidden; height: 20px; }
+.np-viz.off, .np-viz.is3d { visibility: hidden; } /* même hauteur : masquer la waveform ne déplace rien */
+.np-viz-wrap { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.np-viz3d { position: absolute; left: -12px; top: -14px; width: calc(100% + 24px); height: calc(100% + 24px); pointer-events: none; }
+.strip-pop { width: 220px; }
+.strip-pop button small { float: right; font-size: 10px; font-weight: 800; letter-spacing: .8px; color: var(--muted); margin-top: 2px; }
+.strip-grid { grid-template-columns: repeat(3, 1fr); margin: 8px 0 4px; }
+.strip-grid .scene-chip { padding: 10px 6px; }
 
 .np-progress { margin-top: 2px; }
 .seek { position: relative; height: 44px; margin: -10px 0; touch-action: none; cursor: pointer; } /* zone tactile 44 px, même rendu */
@@ -1139,9 +1145,9 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 @keyframes artSwap { from { opacity: 0; transform: scale(1.12); filter: blur(6px); } to { opacity: 1; } }
 @keyframes pop { 0% { transform: scale(.6); opacity: .4; } 100% { transform: scale(1); opacity: 1; } }
 /* Contenu du lecteur : apparition en cascade à l'ouverture */
-#player.in .np-stage, #player.in .np-lyrics, #player.in .np-meta, #player.in .np-viz, #player.in .np-progress, #player.in .np-controls, #player.in .np-actions { animation: rise .55s cubic-bezier(.22, 1, .36, 1) both; }
+#player.in .np-stage, #player.in .np-lyrics, #player.in .np-meta, #player.in .np-viz, #player.in .np-viz3d, #player.in .np-progress, #player.in .np-controls, #player.in .np-actions { animation: rise .55s cubic-bezier(.22, 1, .36, 1) both; }
 #player.in .np-meta { animation-delay: .06s; }
-#player.in .np-viz, #player.in .np-progress { animation-delay: .1s; }
+#player.in .np-viz, #player.in .np-viz3d, #player.in .np-progress { animation-delay: .1s; }
 #player.in .np-controls { animation-delay: .14s; }
 #player.in .np-actions { animation-delay: .18s; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
