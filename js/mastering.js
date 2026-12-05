@@ -547,6 +547,8 @@ export class Mastering {
     const S = sound.master;
     const gp = S.on && effProfile(t) !== 'original' && !this.genreBypass ? this.api.genreProfile?.(t) || null : null;
     const st = S.on ? adapt(t?.mx, t, this.liveFor(t), gp) : { params: { off: true }, eq: flatEq(), decisions: ['Moteur de mastering désactivé'], issues: [], genre: null };
+    // Sécurité : un gain invalide (NaN) rendrait le processeur muet jusqu'au rechargement
+    if (st.params && st.params.gain != null && !Number.isFinite(st.params.gain)) st.params.gain = 0;
     this.state = st;
     if (this.ready) {
       this.node.port.postMessage({ type: 'params', p: st.params });

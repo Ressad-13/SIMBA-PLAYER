@@ -381,7 +381,7 @@ export class SimbaSoundIntelligence {
   }
 
   /** Lance le contrôle quelques secondes après le début du morceau, si nécessaire et si rien d'autre ne calcule. */
-  schedule(delay = 4000) {
+  schedule(delay = 8000) { // laisse le début de la lecture se stabiliser (mise en mémoire tampon sur iPhone)
     clearTimeout(this.qcTimer);
     if (this.destroyed) return;
     this.qcTimer = setTimeout(() => {
