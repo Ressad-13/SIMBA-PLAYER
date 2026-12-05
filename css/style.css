@@ -342,19 +342,9 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 
 /* ---------- Bibliothèque : bouton latéral + fenêtre coulissante ---------- */
 
-.lib-side {
-  position: fixed; z-index: 31; top: 50%;
-  left: max(0px, calc(50% - var(--col) / 2));
-  width: 34px; height: 64px; padding: 19px 7px 19px 6px;
-  transform: translateY(-50%);
-  border-radius: 0 16px 16px 0;
-  border: 1px solid var(--line-strong); border-left: 0;
-  background: linear-gradient(110deg, rgba(24, 28, 70, .94), rgba(18, 18, 52, .94));
-  box-shadow: 0 0 18px color-mix(in srgb, var(--blue) 26%, transparent);
-  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  color: var(--blue);
-}
-.lib-side svg { filter: drop-shadow(0 0 8px var(--glow-b)); }
+.lib-head-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lib-open-btn { flex: none; color: var(--blue); }
+.lib-open-btn svg { filter: drop-shadow(0 0 8px var(--glow-b)); }
 .lib-scrim { position: fixed; inset: 0; z-index: 34; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .25s; }
 .lib-scrim.in { opacity: 1; }
 .screen.lib-drawer {
