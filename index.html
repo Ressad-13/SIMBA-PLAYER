@@ -219,6 +219,8 @@
 
     <div class="np-meta">
       <div><h2 id="npTitle">Aucun titre</h2><p id="npArtist">Importe ta musique</p></div>
+      <button id="lyricsBtn" class="meta-btn" data-i="lyrics" aria-label="Paroles"></button>
+      <button id="sleepBtn" class="meta-btn" data-i="moon" aria-label="Minuteur de sommeil" aria-haspopup="true"></button>
       <button id="npFav" class="fav-btn" aria-label="Favori"></button>
       <button id="npMore" class="circle-btn small" data-i="dots" aria-label="Menu : titre, lecture, fonctions"></button>
     </div>
@@ -237,14 +239,12 @@
       <button id="repeatBtn" class="ctl" data-i="repeat" aria-label="Répéter"></button>
     </div>
 
-    <!-- Actions, avec libellés (ordre d'origine : Son, EQ, visualiseur, paroles, file d'attente ; + minuteur) -->
+    <!-- Actions, avec libellés (Paroles et Minuteur : sur la ligne du titre, devant le cœur) -->
     <div class="np-actions labeled">
       <button class="act-lab" data-studio-open aria-label="SIMBA Sound Studio : tout le son"><span data-i="headphones"></span><small>Son</small></button>
       <button class="act-lab act-eq" data-overlay="eq" aria-label="Égaliseur"><b>EQ</b><small>Égaliseur</small></button>
       <button class="act-lab" id="vizModeBtn" aria-label="Style du visualiseur"><span data-i="wave"></span><small>Visuel</small></button>
-      <button class="act-lab" id="lyricsBtn" aria-label="Paroles"><span data-i="lyrics"></span><small>Paroles</small></button>
       <button class="act-lab" id="queueBtn" aria-label="File d'attente"><span data-i="list"></span><small>File</small></button>
-      <button class="act-lab" id="sleepBtn" aria-label="Minuteur de sommeil"><span data-i="moon"></span><small id="sleepLab">Minuteur</small></button>
     </div>
   </section>
 

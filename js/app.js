@@ -1407,7 +1407,7 @@ function renderLyrics() {
   $('player').classList.toggle('lyrics-on', lyricsOn);
   lyricsBox.hidden = !lyricsOn;
   $('lyricsBtn').classList.toggle('on', lyricsOn);
-  { const sl = np.sleepLabel(); $('sleepBtn').classList.toggle('on', !!sl); $('sleepLab').textContent = sl || 'Minuteur'; }
+  { const sl = np.sleepLabel(); $('sleepBtn').classList.toggle('on', !!sl); $('sleepBtn').setAttribute('aria-label', sl ? `Minuteur de sommeil : ${sl}` : 'Minuteur de sommeil'); }
   if (!lyricsOn) return;
   if (lyricsFor === (t?.id ?? '') && lyricsBox.childElementCount) { syncLyrics(true); return; }
   lyricsFor = t?.id ?? '';
@@ -1599,7 +1599,7 @@ $('prevBtn').addEventListener('click', () => {
 });
 $('npFav').addEventListener('click', () => toggleFavorite());
 $('npMore').addEventListener('click', () => np.menu()); // menu unique : titre, lecture, fonctions
-$('sleepBtn').addEventListener('click', () => np.sleepMenu());
+$('sleepBtn').addEventListener('click', (e) => { e.stopPropagation(); np.sleepPopover($('sleepBtn')); }); // petite fenêtre à côté du bouton
 $('trackMenuBtn').addEventListener('click', () => np.menu());
 $('queueBtn').addEventListener('click', queueSheet);
 $('shuffleBtn').addEventListener('click', () => {
