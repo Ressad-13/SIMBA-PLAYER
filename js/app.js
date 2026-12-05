@@ -143,7 +143,7 @@ async function onVisibility() {
   if (state.currentId) bgLog(`${hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
   if (hidden) {
     if (xf.state !== 'idle') xf.reset(); // écran verrouillé : le lecteur natif enchaîne sans fondu
-    await audio.sync();
+    audio.sync();                         // relais immédiat, sans attente (voir DualAudio.handoffToNativeNow)
     return;
   }
   // Retour : on attend que le moteur SIMBA tourne vraiment avant de lui rendre le son (sinon le chien de garde le

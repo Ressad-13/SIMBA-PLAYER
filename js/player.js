@@ -60,7 +60,11 @@ export class DualAudio extends EventTarget {
       el.playsInline = true;
       el.setAttribute('playsinline', '');
       for (const type of FORWARD) {
-        el.addEventListener(type, () => { if (el === this.el) this.dispatchEvent(new Event(type)); });
+        el.addEventListener(type, () => {
+          if (el !== this.el) return;
+          if (type === 'ended' && this.falseEnd(el)) return;
+          this.dispatchEvent(new Event(type));
+        });
       }
       el.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
         const ev = new Event('webkitplaybacktargetavailabilitychanged');
@@ -75,6 +79,9 @@ export class DualAudio extends EventTarget {
     // Garde le lecteur silencieux calé sur le lecteur audible
     fx.addEventListener('timeupdate', () => this.keepInSync());
     nat.addEventListener('timeupdate', () => this.keepInSync());
+    this.lastPos = 0;
+    for (const el of [fx, nat]) el.addEventListener('timeupdate', () => { if (el === this.el && !el.seeking && el.currentTime > 0) this.lastPos = el.currentTime; });
+    for (const el of [fx, nat]) el.addEventListener('emptied', () => { if (el === this.el) this.lastPos = 0; });
     // Si iOS met en pause le lecteur audible (interruption), on le note pour le diagnostic
     this.lastPauseCall = 0;
         for (const [el, name] of [[fx, 'SIMBA'], [nat, 'natif']]) {
@@ -97,6 +104,21 @@ export class DualAudio extends EventTarget {
       el.addEventListener('stalled', () => { if (document.hidden) bgLog(`⚠ chargement bloqué ${name} · masquée`); });
       el.addEventListener('error', () => { if (el.getAttribute('src')) bgLog(`erreur ${name} : ${el.error?.code}`); });
     }
+  }
+
+  /**
+   * iOS signale parfois une « fin du titre » à tort pendant un relais (lecteur rechargé ou mal calé) :
+   * l'app relançait alors le morceau à 0:00 ou passait au suivant. Une fin loin de la vraie durée est ignorée,
+   * et le lecteur reprend à la bonne position.
+   */
+  falseEnd(el) {
+    const o = el === this.fx ? this.nat : this.fx;
+    const dur = Math.max(el.duration || 0, o.getAttribute('src') === el.getAttribute('src') ? (o.duration || 0) : 0);
+    const pos = Math.max(this.lastPos || 0, el.currentTime || 0);
+    if (!dur || !Number.isFinite(dur) || dur - pos < 2.5) return false;
+    bgLog(`⚠ fin du titre signalée à tort à ${pos.toFixed(1)} s sur ${dur.toFixed(1)} s → ignorée, reprise`);
+    seekWhenReady(el, pos).then(() => { if (el === this.el && el.paused) el.play()?.catch?.(() => {}); });
+    return true;
   }
 
   get other() { return this.el === this.fx ? this.nat : this.fx; }
@@ -143,6 +165,42 @@ export class DualAudio extends EventTarget {
     return main;
   }
 
+  /**
+   * Sortie de l'app : iOS gèle la page très vite. Tout se fait donc tout de suite, sans aucune attente :
+   * position recalée, son rendu au lecteur natif, lecture relancée si besoin. (Avant : jusqu'à 1 s d'attente
+   * du recalage → page gelée entre-temps → coupure, puis reprise à une mauvaise position, souvent 0:00.)
+   */
+  handoffToNativeNow(from) {
+    ++this.switchTok;
+    const nat = this.nat, src = from.getAttribute('src');
+    const playing = !!src && !from.paused && !from.ended;
+    const t = from.currentTime || this.lastPos || 0;
+    this.el = nat;
+    if (src && nat.getAttribute('src') !== src) {
+      nat.src = src;
+      nat.addEventListener('loadedmetadata', () => { try { nat.currentTime = t; } catch { /* ignore */ } }, { once: true });
+    } else if (src) {
+      try { if (nat.ended || Math.abs(nat.currentTime - t) > DRIFT) nat.currentTime = t; } catch { /* ignore */ }
+    }
+    nat.playbackRate = from.playbackRate;
+    this.onSwitch?.(true, 'avant');
+    nat.muted = false;
+    from.muted = true;
+    if (playing && nat.paused) {
+      const p = nat.play();
+      p?.then?.(() => bgLog(`relais → natif (démarré à ${t.toFixed(1)} s)`)).catch?.((e) => {
+        bgLog(`relais → natif refusé : ${e.name} → reste sur SIMBA`);
+        if (this.el !== nat) return;
+        this.el = from; from.muted = false; nat.muted = true;
+        this.onSwitch?.(false, 'après');
+      });
+    } else if (playing) bgLog(`relais → natif (son rendu à ${t.toFixed(1)} s)`);
+    this.onSwitch?.(true, 'après');
+    this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
+    this.dispatchEvent(new Event('timeupdate'));
+    this.dispatchEvent(new Event('handoff'));
+  }
+
   pause() { this.lastPauseCall = Date.now(); this.fx.pause(); this.nat.pause(); }
 
   keepInSync() {
@@ -174,6 +232,7 @@ export class DualAudio extends EventTarget {
   async switchTo(target) {
     const from = this.el;
     if (target === from) return;
+    if (target === this.nat && document.hidden) { this.handoffToNativeNow(from); return; }
     const tok = ++this.switchTok;
     const src = from.getAttribute('src');
     const playing = !!src && !from.paused && !from.ended;
