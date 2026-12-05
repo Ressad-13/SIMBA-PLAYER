@@ -350,6 +350,7 @@ const overlayStack = [];
 const collStack = [];
 
 function showTab(tab) {
+  closeLibrary();
   state.tab = tab;
   while (pushStack.length) hidePush(pushStack.pop());
   collStack.length = 0;
@@ -389,6 +390,28 @@ function back() {
   hidePush(id);
 }
 
+/* Bibliothèque (« Mes titres ») : fenêtre latérale par-dessus l'écran en cours, qui reste intact dessous.
+   La fermer ramène exactement à l'écran précédent ; la lecture n'est jamais touchée. */
+let libOpen = false;
+function openLibrary() {
+  if (libOpen) return;
+  libOpen = true;
+  const el = $('screen-library'), scrim = $('libScrim');
+  renderLibrary();
+  el.hidden = false; scrim.hidden = false;
+  el.scrollTop = 0;
+  $('libSide').setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('in'); scrim.classList.add('in'); }));
+}
+function closeLibrary() {
+  if (!libOpen) return;
+  libOpen = false;
+  const el = $('screen-library'), scrim = $('libScrim');
+  el.classList.remove('in'); scrim.classList.remove('in');
+  $('libSide').setAttribute('aria-expanded', 'false');
+  setTimeout(() => { if (!libOpen) { el.hidden = true; scrim.hidden = true; } }, prefs.animations ? 320 : 0);
+}
+
 const views = {};
 function openOverlay(name) {
   if (overlayStack.at(-1) === name) return;
@@ -413,7 +436,14 @@ function closeOverlay() {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-lib-open]')) { libOpen ? closeLibrary() : openLibrary(); return; }
+  if (e.target.closest('[data-lib-close]')) { closeLibrary(); return; }
   const go = e.target.closest('[data-tab-go]');
+  if (go && go.dataset.tabGo === 'library') {
+    if (go.closest('.sec-head')) state.sort = 'recent';
+    openLibrary();
+    return;
+  }
   if (go) {
     if (go.closest('.sec-head')) state.sort = 'recent';
     while (overlayStack.length) closeOverlay();
@@ -1244,7 +1274,7 @@ async function toggleFavorite(id = state.currentId) {
 
 function refreshAll() {
   renderHome();
-  if (state.tab === 'library') renderLibrary();
+  if (state.tab === 'library' || libOpen) renderLibrary();
   if (state.tab === 'settings') settingsView.render();
   if (collStack.length) renderCollection();
   renderNowPlaying();
@@ -1631,6 +1661,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (sheet.classList.contains('open')) closeSheet();
     else if (overlayStack.length) closeOverlay();
+    else if (libOpen) closeLibrary();
     else if (pushStack.length) back();
   }
 });

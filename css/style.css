@@ -327,7 +327,7 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 .mini-progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--grad); box-shadow: 0 0 6px var(--glow-c); }
 
 .tabbar {
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
   height: calc(var(--dock-h) + var(--safe-b));
   padding: 8px 0 var(--safe-b);
   margin: 0 -12px;
@@ -339,6 +339,42 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 .tab span { width: 24px; height: 24px; }
 .tab.active { color: #fff; font-weight: 700; }
 .tab.active span { color: var(--blue); filter: drop-shadow(0 0 8px var(--glow-b)); }
+
+/* ---------- Bibliothèque : bouton latéral + fenêtre coulissante ---------- */
+
+.lib-side {
+  position: fixed; z-index: 31; top: 50%;
+  left: max(0px, calc(50% - var(--col) / 2));
+  width: 34px; height: 64px; padding: 19px 7px 19px 6px;
+  transform: translateY(-50%);
+  border-radius: 0 16px 16px 0;
+  border: 1px solid var(--line-strong); border-left: 0;
+  background: linear-gradient(110deg, rgba(24, 28, 70, .94), rgba(18, 18, 52, .94));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--blue) 26%, transparent);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  color: var(--blue);
+}
+.lib-side svg { filter: drop-shadow(0 0 8px var(--glow-b)); }
+.lib-scrim { position: fixed; inset: 0; z-index: 34; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .25s; }
+.lib-scrim.in { opacity: 1; }
+.screen.lib-drawer {
+  position: fixed; top: 0; bottom: 0; z-index: 35;
+  left: max(0px, calc(50% - var(--col) / 2));
+  width: min(88vw, calc(var(--col) * .88));
+  min-height: 0;
+  padding-bottom: calc(var(--safe-b) + 28px);
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-right: 1px solid var(--line-strong);
+  background:
+    radial-gradient(90% 40% at 0% 0%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%),
+    var(--bg);
+  box-shadow: 0 0 40px rgba(0, 0, 0, .6);
+  transform: translateX(-104%);
+  transition: transform .32s cubic-bezier(.2, .8, .2, 1);
+}
+.screen.lib-drawer.in { transform: none; }
+.lib-head-btns { display: flex; gap: 8px; }
 
 /* ---------- Superpositions (plein écran) ---------- */
 
