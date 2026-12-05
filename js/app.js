@@ -361,7 +361,7 @@ function showTab(tab) {
     s.hidden = !on;
     s.classList.toggle('active', on);
   });
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tabGo === tab));
+  document.querySelectorAll('.tab').forEach((t) => { const on = t.dataset.tabGo === tab; t.classList.toggle('active', on); if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   if (tab === 'library') renderLibrary();
   if (tab === 'stats') statsView.render();
   if (tab === 'settings') settingsView.render();
@@ -405,6 +405,7 @@ function openLibrary() {
   el.hidden = false; scrim.hidden = false;
   el.scrollTop = 0;
   $('libSide').setAttribute('aria-expanded', 'true');
+  document.body.classList.add('lib-open'); // mini-lecteur et onglets restent visibles au-dessus
   requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('in'); scrim.classList.add('in'); }));
 }
 /** Nombre d'éléments de chaque dossier de la fenêtre latérale. */
@@ -423,7 +424,28 @@ function closeLibrary() {
   const el = $('screen-library'), scrim = $('libScrim');
   el.classList.remove('in'); scrim.classList.remove('in');
   $('libSide').setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('lib-open');
   setTimeout(() => { if (!libOpen) { el.hidden = true; scrim.hidden = true; } }, prefs.animations ? 320 : 0);
+}
+
+/* Geste : glisser depuis le bord gauche ouvre la Bibliothèque (depuis n'importe quel onglet) ;
+   glisser vers la gauche la referme. Le bouton visible reste le moyen principal. */
+{
+  let sx = 0, sy = 0, st = 0, mode = null;
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; mode = null;
+    if (e.touches.length !== 1) return;
+    if (libOpen) mode = 'close';
+    else if (t.clientX < 22 && !pushStack.length && !overlayStack.length && !document.querySelector('.sheet.open')) mode = 'open';
+    sx = t.clientX; sy = t.clientY; st = performance.now();
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!mode) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = Math.abs(t.clientY - sy), fast = performance.now() - st < 700;
+    if (mode === 'open' && dx > 60 && dy < dx / 1.5 && fast) openLibrary();
+    if (mode === 'close' && dx < -60 && dy < -dx / 1.5 && fast) closeLibrary();
+    mode = null;
+  }, { passive: true });
 }
 
 const views = {};

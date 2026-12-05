@@ -60,7 +60,7 @@
       <header class="page-head">
         <span class="lib-head-left">
           <button id="libSide" class="square-btn lib-open-btn" data-lib-open data-i="note" aria-label="Bibliothèque" aria-expanded="false"></button>
-          <h1>Bibliothèque</h1>
+          <h1>Accueil</h1>
         </span>
         <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
       </header>
@@ -102,7 +102,7 @@
     <!-- ============ TOUS LES TITRES (fenêtre latérale) ============ -->
     <section id="screen-library" class="screen lib-drawer" role="dialog" aria-label="Bibliothèque" hidden>
       <header class="page-head">
-        <h1>Mes titres</h1>
+        <h1>Bibliothèque</h1>
         <span class="lib-head-btns">
           <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
           <button class="square-btn" data-lib-close data-i="close" aria-label="Fermer la bibliothèque"></button>
@@ -116,6 +116,7 @@
         <button class="g-row" data-folder="genres"><span class="cat-tile lib-fold-tile" data-i="nGenres"></span><span class="g-text"><strong>Genres</strong><small data-fcount="genres"></small></span><span data-i="chevron"></span></button>
         <button class="g-row" data-folder="videos"><span class="cat-tile lib-fold-tile" data-i="nVideos"></span><span class="g-text"><strong>Vidéos</strong><small data-fcount="videos"></small></span><span data-i="chevron"></span></button>
       </div>
+      <h3 class="sub-title lib-tracks-title">Mes titres</h3>
       <div class="pills" id="sortPills">
         <button data-sort="recent" class="on">Récents</button>
         <button data-sort="az">A–Z</button>
@@ -155,7 +156,7 @@
       <i class="mini-progress" id="miniProgress"></i>
     </div>
     <nav class="tabbar" aria-label="Navigation">
-      <button class="tab active" data-tab-go="home"><span data-i="home"></span>Accueil</button>
+      <button class="tab active" data-tab-go="home" aria-current="page"><span data-i="home"></span>Accueil</button>
       <button class="tab" data-tab-go="stats"><span data-i="bars"></span>Statistiques</button>
       <button class="tab" data-tab-go="settings"><span data-i="gear"></span>Paramètres</button>
     </nav>
