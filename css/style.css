@@ -365,6 +365,16 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 }
 .screen.lib-drawer.in { transform: none; }
 .lib-head-btns { display: flex; gap: 8px; }
+.lib-tracks-title { margin-top: 2px; }
+/* Fenêtre ouverte : le mini-lecteur et les onglets restent accessibles au-dessus */
+body.lib-open .dock { z-index: 36; }
+
+/* Zones tactiles ≥ 44 px (recommandation Apple) sans changer l'apparence des boutons */
+.square-btn, .circle-btn, .plain-btn, .mini-btn, .t-row .t-fav, .t-row .t-more, .sec-head button, .pills button { position: relative; }
+.square-btn::after, .circle-btn::after, .plain-btn::after, .mini-btn::after, .t-row .t-fav::after, .t-row .t-more::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+}
+.sec-head button::after, .pills button::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 .lib-folders { margin-bottom: 20px; }
 .lib-folders .g-row > span:last-child { width: 18px; height: 18px; color: var(--dim); flex: none; }
 .cat-tile.lib-fold-tile { width: 46px; max-width: 46px; padding: 10px; border-radius: 13px; flex: none; }
