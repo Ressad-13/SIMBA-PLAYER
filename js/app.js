@@ -516,6 +516,17 @@ function closeLibrary() {
 }
 
 const views = {};
+// SIMBA Dance : module 3D chargé seulement à la première ouverture
+views.dance = {
+  async show() {
+    if (!this.v) {
+      const { DanceVisualizer } = await import('./simba-dance-visualizer.js');
+      this.v = new DanceVisualizer($('dance'), { features, loop, giq, current, artFor, isPlaying: () => !audio.paused, musicTime: () => audio.currentTime, toast, close: () => { if (overlayStack.at(-1) === 'dance') closeOverlay(); } });
+    }
+    if (overlayStack.includes('dance')) this.v.show();
+  },
+  hide() { this.v?.hide(); },
+};
 function openOverlay(name) {
   if (overlayStack.at(-1) === name) return;
   const el = $(name);
@@ -524,6 +535,7 @@ function openOverlay(name) {
   el.style.zIndex = 40 + overlayStack.length;
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
   if (name === 'player') { renderPlayer(); startPlayerFx(); }
+  if (name === 'dance' && overlayStack.includes('player')) stopPlayerFx();   // une seule scène 3D à la fois
   views[name]?.show();
 }
 function closeOverlay() {
@@ -535,7 +547,7 @@ function closeOverlay() {
   if (name === 'player') stopPlayerFx();
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 360 : 0);
   if (overlayStack.at(-1) === 'intelligence') views.intelligence.render();
-  if (overlayStack.at(-1) === 'player') renderPlayer();
+  if (overlayStack.at(-1) === 'player') { renderPlayer(); if (name === 'dance') startPlayerFx(); }
 }
 
 document.addEventListener('click', (e) => {
@@ -2001,6 +2013,7 @@ const np = new NowPlaying({
     { id: 'wake', label: 'Sommeil & réveil', sub: prefs.wake.on ? `Réveil à ${prefs.wake.time} (app ouverte)` : 'Réveil musical', icon: 'moonSmall' },
     { id: 'eq', label: 'Égaliseur 10 bandes', sub: 'Pour tous les morceaux', icon: 'wave' },
     { id: 'viz', label: 'Style du visualiseur', sub: 'Change l’animation sous le titre', icon: 'sparkle' },
+    { id: 'dance', label: 'SIMBA Dance 3D', sub: 'Avatars créés par l’app, qui dansent sur la musique', icon: 'sparkles' },
   ],
   onExtra: (id) => {
     if (id === 'master') { closeOverlay(); openMaster(); }
@@ -2012,6 +2025,7 @@ const np = new NowPlaying({
     if (id === 'wake') openStudio('sleep');
     if (id === 'eq') openOverlay('eq');
     if (id === 'viz') $('vizModeBtn').click();
+    if (id === 'dance') openOverlay('dance');
   },
 });
 
