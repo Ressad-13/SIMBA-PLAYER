@@ -273,7 +273,12 @@ export class Engine {
     const pure = sound.mode === 'pure' || (M.on && simOriginal);
     const mastering = !!this.masterReady && M.on && !simOriginal;
     const eq = !pure && sound.eqOn !== false;
-    this.bands.forEach((b, i) => this.set(b.gain, eq ? sound.bands[i] : 0));
+    // SIMBA SOUND STUDIO en AUTO / HYBRID : l'égaliseur posé automatiquement par l'ancien détecteur de genre
+    // (mode « auto » de Sound Intelligence) ne s'ajoute plus. Sinon le Studio corrigerait un son déjà modifié,
+    // alors qu'il décide d'après le fichier d'origine. Un égaliseur réglé par l'utilisateur (mode manuel) reste appliqué.
+    this.legacyAutoEqOff = mastering && ['auto', 'hybrid'].includes(M.sim || 'auto') && sound.mode === 'auto';
+    const bandsOn = eq && !this.legacyAutoEqOff;
+    this.bands.forEach((b, i) => this.set(b.gain, bandsOn ? sound.bands[i] : 0));
     this.set(this.bassF.gain, eq ? sound.bass : 0);
     this.set(this.trebleF.gain, eq ? sound.treble : 0);
     this.set(this.boostF.gain, !pure && sound.chips.bassBoost ? 6 : 0);
