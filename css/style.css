@@ -483,7 +483,12 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .np-meta p { font-size: 16px; color: #b6bad8; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fav-btn { width: 44px; height: 44px; padding: 8px; color: #c9cce8; flex: none; }
 /* Minuteur et Paroles : en haut à droite du lecteur (le titre garde toute sa place) */
-#player .ov-head { grid-template-columns: 80px minmax(0, 1fr) 80px; }
+#player .ov-head { grid-template-columns: 80px minmax(0, 1fr) 80px; min-height: 42px; } /* hauteur fixe : badge ou sélecteur, rien ne bouge */
+/* Sélecteur VIDEO / AUDIO compact dans l'en-tête (v49) : même hauteur que les boutons ronds */
+#player .ov-head .mode-switch { width: 100%; max-width: 200px; margin: 0 auto; padding: 3px; }
+#player .ov-head .mode-switch button { height: 30px; gap: 5px; font-size: 11px; letter-spacing: .6px; }
+#player .ov-head .mode-switch button span { width: 14px; height: 14px; }
+#player .ov-head .ms-thumb { top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); }
 .ov-right { display: flex; justify-content: flex-end; gap: 4px; }
 .circle-btn.head-btn { width: 38px; height: 38px; padding: 9px; }
 .circle-btn.head-btn.on { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 60%, transparent); box-shadow: 0 0 12px var(--glow-c); }
@@ -1554,10 +1559,10 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 
 /* Lecteur vidéo intégré */
 #player.video-on .np-art, #player.video-on .np-ring, #player.video-on .np-halo, #player.video-on .np-scene, #player.video-on .swipe-hint { visibility: hidden; }
-.np-video { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; }
-.np-video video { width: min(94vw, 440px); max-height: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 18px; background: #000; box-shadow: 0 0 30px color-mix(in srgb, var(--violet) 45%, transparent), 0 0 70px color-mix(in srgb, var(--blue) 25%, transparent); border: 1px solid var(--line-strong); opacity: 0; transition: opacity .35s ease; }
+.np-video { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; container-type: size; }
+.np-video video { width: min(100cqw, 440px); max-height: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 18px; background: #000; box-shadow: 0 0 30px color-mix(in srgb, var(--violet) 45%, transparent), 0 0 70px color-mix(in srgb, var(--blue) 25%, transparent); border: 1px solid var(--line-strong); opacity: 0; transition: opacity .35s ease; }
 .np-video.ready video, .np-video video[poster] { opacity: 1; }
-.nv-full { position: absolute; right: calc(50% - min(47vw, 220px) + 10px); bottom: calc(50% - min(26.5vw, 124px) + 10px); width: 38px; height: 38px; padding: 9px; border-radius: 12px; background: rgba(5, 6, 20, .6); border: 1px solid rgba(255, 255, 255, .2); color: #fff; z-index: 2; }
+.nv-full { position: absolute; right: calc(50% - min(50cqw, 220px) + 10px); bottom: calc(50% - min(28.125cqw, 123.75px) + 10px); width: 38px; height: 38px; padding: 9px; border-radius: 12px; background: rgba(5, 6, 20, .6); border: 1px solid rgba(255, 255, 255, .2); color: #fff; z-index: 2; }
 .nv-ui { display: none; }
 
 /* Plein écran SIMBA */

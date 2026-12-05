@@ -1983,6 +1983,7 @@ function updateVideoUI() {
   const v = isVideoTrack();
   const sw = $('modeSwitch');
   sw.hidden = !v;
+  document.querySelector('#player .ov-title').hidden = v; // même place, même hauteur : rien ne se décale
   sw.dataset.mode = prefs.videoMode === 'audio' ? 'audio' : 'video';
   sw.querySelectorAll('[data-vmode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.vmode === sw.dataset.mode)));
   const show = v && prefs.videoMode !== 'audio';
