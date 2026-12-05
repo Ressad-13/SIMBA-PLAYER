@@ -375,6 +375,9 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 }
 .screen.lib-drawer.in { transform: none; }
 .lib-head-btns { display: flex; gap: 8px; }
+.lib-folders { margin-bottom: 20px; }
+.lib-folders .g-row > span:last-child { width: 18px; height: 18px; color: var(--dim); flex: none; }
+.cat-tile.lib-fold-tile { width: 46px; max-width: 46px; padding: 10px; border-radius: 13px; flex: none; }
 
 /* ---------- Superpositions (plein écran) ---------- */
 

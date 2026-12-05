@@ -68,14 +68,6 @@
       </label>
 
       <div id="homeBrowse">
-        <div class="cats">
-          <button class="cat" data-open="playlists"><span class="cat-tile" data-i="nPlaylists"></span>Playlists</button>
-          <button class="cat" data-open="artists"><span class="cat-tile" data-i="nArtists"></span>Artistes</button>
-          <button class="cat" data-open="albums"><span class="cat-tile" data-i="nAlbums"></span>Albums</button>
-          <button class="cat" data-open="genres"><span class="cat-tile" data-i="nGenres"></span>Genres</button>
-          <button class="cat" data-open="videos"><span class="cat-tile" data-i="nVideos"></span>Vidéos</button>
-        </div>
-
         <div class="sec-head"><h2>Mix Intelligent</h2><button data-open="mix">Voir tout <span data-i="chevron"></span></button></div>
         <div id="mixCard" class="mix-card" role="button" tabindex="0"></div>
 
@@ -104,6 +96,14 @@
           <button class="square-btn" data-lib-close data-i="close" aria-label="Fermer la bibliothèque"></button>
         </span>
       </header>
+      <!-- Dossiers (déplacés depuis l'accueil) : chacun ouvre son contenu -->
+      <div class="list-card lib-folders">
+        <button class="g-row" data-folder="playlists"><span class="cat-tile lib-fold-tile" data-i="nPlaylists"></span><span class="g-text"><strong>Playlists</strong><small data-fcount="playlists"></small></span><span data-i="chevron"></span></button>
+        <button class="g-row" data-folder="artists"><span class="cat-tile lib-fold-tile" data-i="nArtists"></span><span class="g-text"><strong>Artistes</strong><small data-fcount="artists"></small></span><span data-i="chevron"></span></button>
+        <button class="g-row" data-folder="albums"><span class="cat-tile lib-fold-tile" data-i="nAlbums"></span><span class="g-text"><strong>Albums</strong><small data-fcount="albums"></small></span><span data-i="chevron"></span></button>
+        <button class="g-row" data-folder="genres"><span class="cat-tile lib-fold-tile" data-i="nGenres"></span><span class="g-text"><strong>Genres</strong><small data-fcount="genres"></small></span><span data-i="chevron"></span></button>
+        <button class="g-row" data-folder="videos"><span class="cat-tile lib-fold-tile" data-i="nVideos"></span><span class="g-text"><strong>Vidéos</strong><small data-fcount="videos"></small></span><span data-i="chevron"></span></button>
+      </div>
       <div class="pills" id="sortPills">
         <button data-sort="recent" class="on">Récents</button>
         <button data-sort="az">A–Z</button>
