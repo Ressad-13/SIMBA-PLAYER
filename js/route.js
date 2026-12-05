@@ -30,6 +30,7 @@ export class AudioRoute {
     this.bad = 0;
     this.good = 0;
     this.changes = 0;
+    this.graceUntil = 0;
 
     const as = navigator.audioSession;
     if (as) {
@@ -62,6 +63,9 @@ export class AudioRoute {
     this.api.onChange(why);
   }
 
+  /** Ignore le chien de garde un moment (retour dans l'app, relais) : le moteur iOS met du temps à repartir. */
+  grace(ms = 3000) { this.graceUntil = performance.now() + ms; this.lastCtxT = null; this.bad = 0; }
+
   /** Chien de garde : le moteur produit-il encore du son ? */
   watch() {
     const { engine, audio } = this.api;
@@ -69,7 +73,7 @@ export class AudioRoute {
     const now = performance.now();
     // Surveillance au premier plan, en lecture. Après une bascule sur le lecteur natif, on continue
     // d'observer l'horloge du moteur pour revenir sur SIMBA Sound dès qu'il refonctionne.
-    if (!ctx || document.hidden || !this.api.isPlaying() || (!this.stalled && (audio.native || audio.fx.muted))) {
+    if (!ctx || document.hidden || now < this.graceUntil || !this.api.isPlaying() || (!this.stalled && (audio.native || audio.fx.muted))) {
       this.lastCtxT = null;
       return;
     }

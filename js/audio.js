@@ -155,6 +155,7 @@ export class Engine {
       this.masterOut = ctx.createGain();
       this.masterIn.connect(this.masterOut);
       this.fade = ctx.createGain();
+      this.duck = ctx.createGain();   // coupe / rétablit le son SIMBA lors des relais avec le lecteur natif
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.78;
@@ -163,7 +164,7 @@ export class Engine {
         ...this.param, ...this.hpF, this.spIn];
       chain.reduce((a, b) => (a.connect(b), b));
       [this.spOut, this.comp, this.makeup, this.limiter, this.pan, this.masterIn].filter(Boolean).reduce((a, b) => (a.connect(b), b));
-      [this.masterOut, this.fade, this.analyser].reduce((a, b) => (a.connect(b), b));
+      [this.masterOut, this.fade, this.duck, this.analyser].reduce((a, b) => (a.connect(b), b));
       // Entrée secondaire du Smart Crossfade (titre suivant), si déjà attachée
       if (this.secondEl) this.attachSecond(this.secondEl, ctx);
       this.analyser.connect(ctx.destination);
@@ -180,6 +181,30 @@ export class Engine {
   }
 
   resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {}); }
+
+  /** Relance le moteur et attend qu'il tourne vraiment (iOS met parfois une seconde à le réveiller). */
+  async resumeAndWait(timeout = 1500) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return false;
+    if (ctx.state === 'running') return true;
+    ctx.resume().catch(() => {});
+    const t0 = performance.now();
+    while (performance.now() - t0 < timeout) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (ctx.state === 'running') return true;
+    }
+    return ctx.state === 'running';
+  }
+
+  /** Étage de relais : 0 = son SIMBA coupé (le lecteur natif joue), 1 = son SIMBA audible. */
+  duckTo(v, sec = 0) {
+    if (!this.ctx || !this.duck) return;
+    const g = this.duck.gain, now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    if (sec <= 0) { g.setValueAtTime(v, now); g.value = v; return; }
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(v, now + sec);
+  }
 
   /**
    * Redémarre la sortie du moteur (suspend puis reprise) : iOS rouvre alors la sortie audio
