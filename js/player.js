@@ -11,6 +11,8 @@
 
 const FORWARD = ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'pause', 'ended', 'error', 'ratechange', 'seeking', 'seeked'];
 const DRIFT = 0.3; // écart toléré entre les deux lecteurs (s)
+const MIRROR_DRIFT = 0.12; // le lecteur natif (muet) est gardé très près du lecteur SIMBA : aucun recalage à la sortie
+const HANDOFF_SEEK = 1.0;  // à la sortie, on ne recale le natif que s'il est vraiment loin (un recalage = ~1 s de silence sur iPhone)
 const LOG_KEY = 'simba:bglog';
 
 export function bgLog(msg) {
@@ -179,13 +181,21 @@ export class DualAudio extends EventTarget {
     if (src && nat.getAttribute('src') !== src) {
       nat.src = src;
       nat.addEventListener('loadedmetadata', () => { try { nat.currentTime = t; } catch { /* ignore */ } }, { once: true });
-    } else if (src) {
-      try { if (nat.ended || Math.abs(nat.currentTime - t) > DRIFT) nat.currentTime = t; } catch { /* ignore */ }
+    }
+    const gap = src ? nat.currentTime - t : 0;
+    let seek = false;
+    if (src && nat.getAttribute('src') === src && (nat.ended || (nat.paused && nat.currentTime < 0.5 && t > 1) || Math.abs(gap) > HANDOFF_SEEK)) {
+      try { nat.currentTime = t; seek = true; } catch { /* ignore */ }
     }
     nat.playbackRate = from.playbackRate;
+    // Le son SIMBA n'est pas coupé net : il s'efface dans le moteur (programmé côté audio, même si iOS gèle la page)
+    // pendant que le lecteur natif prend le relais → pas de trou le temps qu'iOS démarre la sortie du lecteur natif.
     this.onSwitch?.(true, 'avant');
     nat.muted = false;
-    from.muted = true;
+    setTimeout(() => { if (this.el === nat) from.muted = true; }, 1100);
+    const t0 = performance.now(), p0 = nat.currentTime;
+    bgLog(`relais → natif à ${t.toFixed(2)} s · écart ${Math.round(gap * 1000)} ms · ${seek ? 'recalage' : 'sans recalage'}${nat.paused ? ' · relance' : ''}`);
+    setTimeout(() => { if (this.el === nat && playing) { const dt = (performance.now() - t0) / 1000, adv = nat.currentTime - p0; bgLog(`natif : ${adv.toFixed(2)} s joués en ${dt.toFixed(2)} s${adv < dt - 0.4 ? ' ⚠ blocage' : ''}`); } }, 2000);
     if (playing && nat.paused) {
       const p = nat.play();
       p?.then?.(() => bgLog(`relais → natif (démarré à ${t.toFixed(1)} s)`)).catch?.((e) => {
@@ -194,7 +204,7 @@ export class DualAudio extends EventTarget {
         this.el = from; from.muted = false; nat.muted = true;
         this.onSwitch?.(false, 'après');
       });
-    } else if (playing) bgLog(`relais → natif (son rendu à ${t.toFixed(1)} s)`);
+    }
     this.onSwitch?.(true, 'après');
     this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
     this.dispatchEvent(new Event('timeupdate'));
@@ -211,7 +221,7 @@ export class DualAudio extends EventTarget {
     // App masquée : le lecteur SIMBA (muet) est figé par iOS avec son moteur ; le recaler en boucle ne sert à rien
     // et fait travailler le téléphone pendant la lecture. Il sera recalé une seule fois au retour.
     if (b === this.fx && document.hidden) return;
-    const off = Math.abs(a.currentTime - b.currentTime) > DRIFT;
+    const off = Math.abs(a.currentTime - b.currentTime) > (b === this.nat && b.muted ? MIRROR_DRIFT : DRIFT);
     if (!off && !b.paused && !b.ended) return;
     if (Date.now() - this.lastResync < 1500) return;   // au plus un recalage toutes les 1,5 s
     this.lastResync = Date.now();
