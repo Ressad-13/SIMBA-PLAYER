@@ -26,6 +26,7 @@ import { VinylView } from './vinyl.js';
 import { VoiceControl } from './voice.js';
 import { DownloadManager } from './downloads.js';
 import { buildBackup, writeMp3Tags, saveFile, pickText } from './library.js';
+import { searchCovers, fetchCover } from './covers.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -274,6 +275,7 @@ const current = () => byId(state.currentId);
 /* ======================= Pochettes ======================= */
 
 const DEFAULT_ART = ['assets/cover-moon.jpg', 'assets/cover-blue.jpg', 'assets/cover-violet.jpg', 'assets/cover-fire.jpg'];
+const NO_ART = 'assets/cover-none.jpg'; // titre sans pochette d'origine
 const artCache = new Map();
 function artFor(id, seed = id) {
   const t = byId(id);
@@ -295,7 +297,9 @@ function artFor(id, seed = id) {
     }
     return url;
   }
-  return DEFAULT_ART[hash(t ? t.artist + (t.album || '') : seed || '') % DEFAULT_ART.length];
+  // Pas de pochette d'origine : visuel neutre (plus d'illustration choisie au hasard qui passerait pour la pochette)
+  if (t) return NO_ART;
+  return DEFAULT_ART[hash(seed || '') % DEFAULT_ART.length];
 }
 function dropArt(id) {
   if (artCache.has(id)) { URL.revokeObjectURL(artCache.get(id)); artCache.delete(id); }
@@ -887,6 +891,7 @@ function trackActions(id, ctx) {
     { id: 'playlist', label: 'Ajouter à une playlist', icon: 'plus' },
     { id: 'fav', label: t.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: t.favorite ? 'heartFill' : 'heart' },
     { id: 'artist', label: `Voir l’artiste · ${t.artist}`, icon: 'nArtists' },
+    { id: 'cover', label: t.art ? 'Changer la pochette (chercher l’originale)' : 'Trouver la pochette originale', icon: 'search' },
     { id: 'edit', label: 'Modifier les infos et les paroles', icon: 'edit' },
   ];
   if (inPlaylist) items.push({ id: 'unlist', label: 'Retirer de cette playlist', icon: 'close' });
@@ -907,9 +912,64 @@ function trackActions(id, ctx) {
         p.trackIds = p.trackIds.filter((x) => x !== id); savePlaylists(); renderCollection();
       }
       if (a === 'edit') editTrack(id);
+      if (a === 'cover') findCover(id);
       if (a === 'delete') removeTrack(id);
     },
   };
+}
+
+/* ---------- Pochettes originales (recherche iTunes : artiste + titre seulement) ---------- */
+const COVER_OK = 'simba:coverConsent';
+function coverConsent() {
+  try { if (localStorage.getItem(COVER_OK)) return true; } catch { /* ignore */ }
+  const yes = confirm('Rechercher la pochette originale ?\n\nSIMBA envoie seulement l’artiste et le titre au catalogue d’Apple (iTunes) pour trouver la pochette. Le fichier audio n’est jamais envoyé.');
+  if (yes) try { localStorage.setItem(COVER_OK, '1'); } catch { /* ignore */ }
+  return yes;
+}
+/** Applique une pochette à un titre (stockée avec lui : disponible hors ligne). */
+async function applyCover(t, blob) {
+  t.art = await shrinkImage(blob, 800);
+  const u = artCache.get(t.id); if (u) { URL.revokeObjectURL(u); artCache.delete(t.id); }
+  remote.art.delete(t.id);
+  await saveTrack(t);
+  refreshAll();
+  if (t.id === state.currentId) { renderNowPlaying(); remote.meta(t); if (overlayStack.includes('player')) renderPlayer(); }
+}
+/** Un titre : les pochettes trouvées sont proposées, l'utilisateur choisit (rien n'est appliqué sans son choix). */
+async function findCover(id) {
+  const t = byId(id); if (!t || !coverConsent()) return;
+  toast('Recherche de la pochette…');
+  let list;
+  try { list = await searchCovers(t); } catch (e) { toast(navigator.onLine ? 'Recherche impossible pour le moment' : 'Pas de connexion internet'); return; }
+  if (!list.length) { toast(`Aucune pochette trouvée pour « ${t.title} »`); return; }
+  openSheet({
+    title: `Pochette originale · ${t.title}`,
+    items: list.slice(0, 8).map((c, i) => ({ id: String(i), img: c.thumb, label: c.album || c.title, sub: `${c.artist}${c.year ? ` · ${c.year}` : ''}${c.exact ? ' · correspondance exacte' : ''}` })),
+    onPick: async (i) => {
+      const c = list[+i]; if (!c) return;
+      if (t.art && !confirm('Remplacer la pochette actuelle de ce titre ?')) return;
+      try { await applyCover(t, await fetchCover(c.art)); toast('Pochette appliquée'); } catch (e) { toast(e.message || 'Image inaccessible'); }
+    },
+  });
+}
+/**
+ * Titres sans pochette : la pochette n'est appliquée que si l'artiste ET le titre correspondent exactement ;
+ * les autres sont laissés tels quels (à choisir à la main depuis le menu du titre). Rythme limité (catalogue Apple).
+ */
+async function findMissingCovers({ onProgress, shouldStop } = {}) {
+  if (!coverConsent()) return null;
+  const todo = state.tracks.filter((t) => !t.art && t.kind !== 'video');
+  let done = 0, applied = 0, missed = 0;
+  for (const t of todo) {
+    if (shouldStop?.()) break;
+    try {
+      const c = (await searchCovers(t, { limit: 5 })).find((x) => x.exact);
+      if (c) { await applyCover(t, await fetchCover(c.art)); applied++; } else missed++;
+    } catch { missed++; }
+    done++; onProgress?.({ done, total: todo.length, applied, missed });
+    await new Promise((r) => setTimeout(r, 3200)); // ≈ 20 recherches par minute au plus
+  }
+  return { done, total: todo.length, applied, missed };
 }
 
 function addToPlaylist(id) {
@@ -1071,7 +1131,7 @@ function editTrack(id) {
     el.querySelector('#edExport')?.addEventListener('click', async () => {
       try { const nb = await writeMp3Tags(t.blob, t); await saveFile(t.name || `${t.artist} - ${t.title}.mp3`, nb, 'audio/mpeg'); } catch (err) { toast(err.message); }
     });
-    el.querySelector('#edArtDel')?.addEventListener('click', () => { newArt = null; el.querySelector('#edArt').src = DEFAULT_ART[0]; });
+    el.querySelector('#edArtDel')?.addEventListener('click', () => { newArt = null; el.querySelector('#edArt').src = NO_ART; });
     el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
@@ -2119,7 +2179,7 @@ const storeThemes = (l) => { try { localStorage.setItem(THEMES_KEY, JSON.stringi
 
 const toolsView = new ToolsView($('screen-studio'), {
   engine, audio, prefs, np, voice, downloads,
-  current, byId, artFor, toast, editTrack, openPicker, importFiles, deleteTracks, startVoice,
+  current, byId, artFor, toast, editTrack, openPicker, importFiles, deleteTracks, startVoice, findMissingCovers,
   getTracks: () => state.tracks,
   getPlaylists: () => playlists,
   getQueue: () => state.queue,

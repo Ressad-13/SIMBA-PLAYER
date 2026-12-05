@@ -262,6 +262,14 @@ export class ToolsView {
           : '<p class="note">Aucun doublon trouvé.</p>') : ''}
       </section>
 
+      <h3 class="sub-title">Pochettes originales</h3>
+      <section class="card pad">
+        <p class="note small">${this.api.getTracks().filter((t) => !t.art && t.kind !== 'video').length} titre(s) sans pochette. La recherche (catalogue d’Apple, artiste et titre seulement) n’applique une pochette que si l’artiste ET le titre correspondent exactement ; pour les autres, choisis toi-même : menu « … » d’un titre › Trouver la pochette originale.</p>
+        <button class="outline-btn wide" data-act="covers" ${this.coverRun ? 'disabled' : ''}>${this.coverRun ? 'Recherche en cours…' : 'Trouver les pochettes manquantes'}</button>
+        ${this.coverRun ? '<button class="outline-btn wide" data-act="covers-stop">Arrêter</button>' : ''}
+        <p class="note small" data-cover-msg>${this.coverMsg || ''}</p>
+      </section>
+
       <h3 class="sub-title">Metadata Studio & vérification</h3>
       <section class="card pad">
         <button class="outline-btn wide" data-act="integrity">Vérifier la bibliothèque</button>
@@ -457,6 +465,15 @@ export class ToolsView {
         if (await a.deleteTracks(ids)) { this.dupGroups = null; this.render(); }
         break;
       }
+      case 'covers': {
+        this.coverRun = true; this.coverStop = false; this.coverMsg = 'Recherche…'; this.render();
+        const msg = (m) => { this.coverMsg = m; const el = this.root.querySelector('[data-cover-msg]'); if (el) el.textContent = m; };
+        const r = await a.findMissingCovers({ onProgress: (p) => msg(`${p.done} / ${p.total} · ${p.applied} appliquée(s) · ${p.missed} à choisir à la main`), shouldStop: () => this.coverStop });
+        this.coverRun = false;
+        this.coverMsg = r ? `Terminé : ${r.applied} pochette(s) appliquée(s), ${r.missed} à choisir à la main (menu « … » du titre).` : '';
+        this.render(); break;
+      }
+      case 'covers-stop': this.coverStop = true; break;
       case 'integrity': {
         btn.textContent = 'Vérification…';
         this.integrity = await checkIntegrity(a.getTracks(), a.getPlaylists(), a.getQueue());
