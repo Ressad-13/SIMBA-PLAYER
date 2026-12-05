@@ -51,6 +51,9 @@ export class DualAudio extends EventTarget {
     this.wireless = false;
     this.useMirror = () => true; // faux si le moteur SIMBA n'est pas actif (un seul lecteur suffit)
     this.wantsNative = () => false;
+    this.onSwitch = null;      // (versNatif, phase) : 'avant' le transfert du son, 'après'
+    this.switchTok = 0;
+    this.lastResync = 0;
     nat.muted = true;
 
     for (const el of [fx, nat]) {
@@ -147,8 +150,13 @@ export class DualAudio extends EventTarget {
     if (a.paused || this.resyncing || !b.getAttribute('src')) return;
     if (b.getAttribute('src') !== a.getAttribute('src')) return;
     if (b !== this.nat && !this.useMirror()) return;
+    // App masquée : le lecteur SIMBA (muet) est figé par iOS avec son moteur ; le recaler en boucle ne sert à rien
+    // et fait travailler le téléphone pendant la lecture. Il sera recalé une seule fois au retour.
+    if (b === this.fx && document.hidden) return;
     const off = Math.abs(a.currentTime - b.currentTime) > DRIFT;
     if (!off && !b.paused && !b.ended) return;
+    if (Date.now() - this.lastResync < 1500) return;   // au plus un recalage toutes les 1,5 s
+    this.lastResync = Date.now();
     // Lecteur silencieux décalé, arrêté ou « terminé » à tort : on le recale et on le relance
     this.resyncing = true;
     seekWhenReady(b, a.currentTime).then(() => {
@@ -166,16 +174,21 @@ export class DualAudio extends EventTarget {
   async switchTo(target) {
     const from = this.el;
     if (target === from) return;
+    const tok = ++this.switchTok;
     const src = from.getAttribute('src');
     const playing = !!src && !from.paused && !from.ended;
     const t = from.currentTime;
     this.el = target;
+    const toNat = target === this.nat;
 
     if (src && target.getAttribute('src') !== src) target.src = src;
     if (src && (target.ended || Math.abs(target.currentTime - t) > DRIFT)) await seekWhenReady(target, from.currentTime, 1000);
+    // Un relais plus récent a été demandé pendant l'attente (ex. sortie puis retour rapide) : il a la priorité
+    if (tok !== this.switchTok) return;
     target.playbackRate = from.playbackRate;
 
-    // Rendre le son au nouveau lecteur, couper l'ancien
+    // Rendre le son au nouveau lecteur, couper l'ancien (le moteur SIMBA est coupé avant : jamais de son doublé)
+    this.onSwitch?.(toNat, 'avant');
     target.muted = false;
     from.muted = true;
 
@@ -184,6 +197,7 @@ export class DualAudio extends EventTarget {
         bgLog(`relais → ${target === this.nat ? 'natif' : 'SIMBA'} refusé : ${e.name}`);
         // On retombe sur l'ancien lecteur plutôt que de couper la musique
         this.el = from; from.muted = false;
+        this.onSwitch?.(from === this.nat, 'après');
         return;
       }
     } else if (playing) {
@@ -192,6 +206,7 @@ export class DualAudio extends EventTarget {
     if (target === this.fx) { this.fx.muted = false; this.nat.muted = true; }
     if (!this.useMirror() && from === this.nat && target === this.fx) from.pause();
 
+    this.onSwitch?.(this.el === this.nat, 'après');
     this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('handoff'));

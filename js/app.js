@@ -126,13 +126,38 @@ const route = new AudioRoute({
     });
   },
 });
-function onVisibility() {
-  if (state.currentId) bgLog(`${document.hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
-  if (!document.hidden) engine.resume();
-  else if (xf.state !== 'idle') xf.reset(); // écran verrouillé : le lecteur natif enchaîne sans fondu
-  audio.sync().then(() => {
-    if (!audio.native && engine.active) { state.fadingOut = false; engine.fadeTo(1, 0.08); }
-  });
+// Relais entre les deux lecteurs : le son SIMBA est coupé dans le moteur avant que le lecteur natif joue
+// (jamais de son doublé), puis rétabli par un fondu court quand SIMBA reprend la main (pas de saut ni de clic).
+audio.onSwitch = (toNative, phase) => {
+  if (!engine.active) return;
+  if (toNative && phase === 'avant') engine.duckTo(0, 0);
+  if (!toNative && phase === 'avant') engine.duckTo(0, 0);
+  if (!toNative && phase === 'après') { engine.duckTo(1, 0.3); route.grace(3000); }
+};
+let visHidden = null, visSeq = 0;
+async function onVisibility() {
+  const hidden = document.hidden;
+  if (hidden === visHidden) return;           // visibilitychange + pagehide/pageshow : un seul traitement par changement
+  visHidden = hidden;
+  const seq = ++visSeq;
+  if (state.currentId) bgLog(`${hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
+  if (hidden) {
+    if (xf.state !== 'idle') xf.reset(); // écran verrouillé : le lecteur natif enchaîne sans fondu
+    await audio.sync();
+    return;
+  }
+  // Retour : on attend que le moteur SIMBA tourne vraiment avant de lui rendre le son (sinon le chien de garde le
+  // croit muet et la musique fait des allers-retours entre les lecteurs pendant plusieurs secondes).
+  route.grace(4000);
+  if (engine.active && audio.native) {
+    const ok = await engine.resumeAndWait(1500);
+    if (seq !== visSeq) return;               // l'app a été quittée entre-temps
+    if (!ok) { engineDown = true; bgLog('moteur SIMBA pas encore prêt → reste sur le lecteur natif'); return; }
+    engineDown = false;
+  } else engine.resume();
+  await audio.sync();
+  if (seq !== visSeq) return;
+  if (!audio.native && engine.active) { state.fadingOut = false; engine.fadeTo(1, 0.08); }
 }
 document.addEventListener('visibilitychange', onVisibility);
 document.addEventListener('visibilitychange', () => { if (document.hidden && voice?.listening) voice.stop(); });
