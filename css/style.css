@@ -473,11 +473,11 @@ body.is-playing .np-ring { animation: ringPulse 2.6s ease-in-out infinite; }
 .np-meta h2 { font-size: 26px; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-meta p { font-size: 16px; color: #b6bad8; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fav-btn { width: 44px; height: 44px; padding: 8px; color: #c9cce8; flex: none; }
-/* Paroles et Minuteur : sur la ligne du titre, devant le cœur */
-.np-meta { gap: 4px; }
-.meta-btn { position: relative; width: 38px; height: 38px; padding: 8px; color: #c9cce8; flex: none; }
-.meta-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
-.meta-btn.on { color: var(--cyan); filter: drop-shadow(0 0 8px var(--glow-c)); }
+/* Minuteur et Paroles : en haut à droite du lecteur (le titre garde toute sa place) */
+#player .ov-head { grid-template-columns: 80px minmax(0, 1fr) 80px; }
+.ov-right { display: flex; justify-content: flex-end; gap: 4px; }
+.circle-btn.head-btn { width: 38px; height: 38px; padding: 9px; }
+.circle-btn.head-btn.on { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 60%, transparent); box-shadow: 0 0 12px var(--glow-c); }
 .sleep-pop {
   position: fixed; z-index: 90; width: 190px; padding: 6px; border-radius: 16px;
   background: linear-gradient(180deg, #151946, #0b0d26); border: 1px solid var(--line-strong);

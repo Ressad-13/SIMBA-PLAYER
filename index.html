@@ -181,7 +181,11 @@
       <div class="ov-title"><span>Lecture en cours</span><small id="formatBadge"></small></div>
       <!-- Menu unique : le bouton « ⋯ » à côté du titre (celui-ci reste disponible pour le code, masqué) -->
       <button class="plain-btn" id="trackMenuBtn" data-i="more" aria-label="Menu de lecture" hidden></button>
-      <span class="head-spacer"></span>
+      <!-- Minuteur et Paroles : en haut à droite (choix de l'utilisateur) -->
+      <div class="ov-right">
+        <button id="sleepBtn" class="circle-btn head-btn" data-i="moon" aria-label="Minuteur de sommeil" aria-haspopup="true"></button>
+        <button id="lyricsBtn" class="circle-btn head-btn" data-i="lyrics" aria-label="Paroles"></button>
+      </div>
     </header>
 
     <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="Mode de lecture" hidden>
@@ -219,8 +223,6 @@
 
     <div class="np-meta">
       <div><h2 id="npTitle">Aucun titre</h2><p id="npArtist">Importe ta musique</p></div>
-      <button id="lyricsBtn" class="meta-btn" data-i="lyrics" aria-label="Paroles"></button>
-      <button id="sleepBtn" class="meta-btn" data-i="moon" aria-label="Minuteur de sommeil" aria-haspopup="true"></button>
       <button id="npFav" class="fav-btn" aria-label="Favori"></button>
       <button id="npMore" class="circle-btn small" data-i="dots" aria-label="Menu : titre, lecture, fonctions"></button>
     </div>
@@ -239,7 +241,7 @@
       <button id="repeatBtn" class="ctl" data-i="repeat" aria-label="Répéter"></button>
     </div>
 
-    <!-- Actions, avec libellés (Paroles et Minuteur : sur la ligne du titre, devant le cœur) -->
+    <!-- Actions, avec libellés (Paroles et Minuteur : en haut à droite) -->
     <div class="np-actions labeled">
       <button class="act-lab" data-studio-open aria-label="SIMBA Sound Studio : tout le son"><span data-i="headphones"></span><small>Son</small></button>
       <button class="act-lab act-eq" data-overlay="eq" aria-label="Égaliseur"><b>EQ</b><small>Égaliseur</small></button>
