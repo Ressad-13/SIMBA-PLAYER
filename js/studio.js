@@ -2,7 +2,7 @@
 // Toutes les valeurs affichées viennent des mesures réelles du processeur (ou de l'analyse du fichier) ;
 // l'état « traité » n'est affiché que si le signal traverse réellement la chaîne.
 
-import { sound, saveSound, HP_PROFILES } from './audio.js';
+import { sound, saveSound, HP_PROFILES, PRESETS } from './audio.js';
 import { MASTER_PROFILES, GENRES, TARGETS, MODULES, SIM_MODES, SMART_MODULES, MANUAL_KEYS, simMode, effProfile, manualOf, validQc, renderMastered, benchmark } from './mastering.js';
 import { esc } from './util.js';
 import { I } from './icons.js';
@@ -203,6 +203,10 @@ export class SoundStudio {
       ${auto ? `<h3 class="sub-title">Ce que SIMBA a fait</h3>
       <section class="card pad easy-sum">${lines.map((l) => `<p class="${l.cls || ''}">${esc(l.txt)}</p>`).join('')}</section>` : ''}
 
+      <button class="ab-btn easy-ab${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && !orig ? '' : 'disabled'}>
+        <span class="ab-a">ORIGINAL</span><span class="ab-b">SIMBA</span><i></i></button>
+      <p class="note small easy-abnote">Compare au même volume, pour juger le son et non la puissance.</p>
+
       <h3 class="sub-title">À ton goût, pour ce morceau</h3>
       <section class="card pad">
         ${sliders.map(([l, i]) => `<label class="range-row"><span>${l}<b data-out>${trim[i] > 0 ? '+' : ''}${trim[i]} dB</b></span><input type="range" min="-4" max="4" step="0.5" value="${trim[i]}" data-easy-trim="${i}" ${t && auto ? '' : 'disabled'}></label>`).join('')}
@@ -210,16 +214,67 @@ export class SoundStudio {
           : trim.some((x) => x) ? '<button class="outline-btn wide" data-easy-reset>Revenir au réglage de SIMBA</button>' : '<p class="note small">Enregistré pour ce morceau uniquement.</p>'}
       </section>
 
-      <button class="ab-btn easy-ab${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && !orig ? '' : 'disabled'}>
-        <span class="ab-a">ORIGINAL</span><span class="ab-b">SIMBA</span><i></i></button>
-      <p class="note small easy-abnote">Compare au même volume, pour juger le son et non la puissance.</p>
+      ${this.styleHtml(t, auto)}
+
+      <h3 class="sub-title">Écouteurs</h3>
+      <section class="card pad">
+        <p class="note small">Compense le son de ce que tu utilises pour écouter (courbes par famille, pas une mesure de ton modèle exact).</p>
+        <div class="chip-row">${Object.entries(HP_PROFILES).map(([k, h]) => `<button class="preset-chip${sound.hp.profile === k ? ' on' : ''}" data-easy-hp="${k}" ${orig ? 'disabled' : ''}>${esc(h.name)}</button>`).join('')}</div>
+      </section>
+
+      <h3 class="sub-title">Effets</h3>
+      <section class="card pad">
+        ${[['bassBoost', 'Bass Boost', 'Basses renforcées (+6 dB)'], ['vocal', 'Voix en avant', 'Voix plus présentes (+4,5 dB)'], ['dynamic', 'Compression', 'Remonte les passages faibles : pratique dans le bruit, mais réduit les nuances']].map(([k, l, h]) => `
+          <label class="sw-row"><span class="sw-text">${l}<small>${h}</small></span><input type="checkbox" class="switch" data-easy-fx="${k}" ${sound.chips[k] ? 'checked' : ''} ${orig ? 'disabled' : ''}></label>`).join('')}
+        ${orig ? '<p class="note small">En ORIGINAL, aucun effet n’est appliqué.</p>' : ''}
+      </section>
 
       <section class="card pad">
         <label class="sw-row"><span class="sw-text">Volume égal entre les morceaux<small>Plus besoin de toucher au volume d’un titre à l’autre</small></span><input type="checkbox" class="switch" data-easy-vol ${S.target != null ? 'checked' : ''} ${S.on ? '' : 'disabled'}></label>
       </section>
 
-      <button class="outline-btn wide easy-adv" data-easy-adv>Réglages avancés</button>`;
+      <h3 class="sub-title">Réglages avancés</h3>
+      <section class="card link-card easy-links">
+        ${[['mastering', 'sparkles', 'Mastering et mesures', 'Modules, LUFS, True Peak, contrôle qualité, MANUAL'], ['genre', 'wave', 'Genre IQ complet', '123 profils, éditeur 31 bandes, Sound DNA'], ['eq', 'wave', 'Égaliseur 10 bandes', 'Pour tous les morceaux'], ['audio', 'headphones', 'Studio audio', 'Crossfade, EQ paramétrique, spatial, réglage fin des écouteurs'], ['intel', 'mic', 'Ancienne détection de genre', 'Sound Intelligence (version précédente)']].map(([k, ic, l, sub]) => `
+          <button class="link-row" data-easy-go="${k}"${k === 'mastering' ? ' data-easy-adv' : ''}><span class="li-icon">${I[ic]}</span><span>${l}<small>${sub}</small></span><span class="chev">${I.chevron}</span></button>`).join('')}
+      </section>`;
     this.canvas = null;
+  }
+
+  /** Style (SIMBA GENRE IQ en version simple) : style reconnu, autres styles proposés, choix pour ce morceau. */
+  styleHtml(t, auto) {
+    const giq = this.api.giq;
+    if (!t || !giq || t.kind === 'video') return '';
+    const G = sound.giq, rec = giq.rec(t);
+    const head = '<h3 class="sub-title">Style</h3>';
+    if (G.mode === 'original') return `${head}<section class="card pad"><p class="note small">Genre IQ est réglé sur ORIGINAL (réglages avancés) : aucun style appliqué.</p></section>`;
+    if (!rec) return `${head}<section class="card pad"><p class="note small">${t.gx?.failed ? 'Style non reconnaissable pour ce fichier.' : 'Reconnaissance du style en cours…'}</p></section>`;
+    const chosen = G.choice[t.id] || null;
+    const opts = [rec.profile, ...rec.alternatives.map((a) => a.prof)];
+    if (chosen && !opts.some((o) => o.id === chosen) && giq.byId(chosen)) opts.push(giq.byId(chosen));
+    const word = rec.famConf >= 0.6 ? 'quasi certain' : rec.famConf >= 0.4 ? 'probable' : 'incertain';
+    return `${head}<section class="card pad">
+      <p class="easy-style">Style reconnu : <b>${esc(rec.families[0].name)}</b> <small>(${word})</small></p>
+      <div class="chip-row">
+        <button class="preset-chip${!chosen ? ' on' : ''}" data-easy-style="auto" ${auto ? '' : 'disabled'}>Auto</button>
+        ${opts.map((o) => `<button class="preset-chip${chosen === o.id ? ' on' : ''}" data-easy-style="${esc(o.id)}" ${auto ? '' : 'disabled'}>${esc(o.name)}</button>`).join('')}
+      </div>
+      <p class="note small">${!auto ? 'Choisis AUTO pour choisir un style.' : chosen ? `Courbe « ${esc(giq.byId(chosen)?.name || '')} » appliquée à ce morceau.` : 'Auto : SIMBA s’en sert comme repère, sans colorer le son.'}</p>
+    </section>`;
+  }
+
+  /** Réglages de l'utilisateur qui s'ajoutent au traitement de SIMBA (égaliseur, effets, écouteurs). */
+  userLayers() {
+    const out = [];
+    if (sound.mode === 'manual' && sound.eqOn !== false && sound.bands.some((x) => x)) out.push(`égaliseur ${PRESETS[sound.profile]?.name || 'personnalisé'}`);
+    if (sound.eqOn !== false && (sound.bass || sound.treble)) out.push('graves / aigus de l’égaliseur');
+    if (sound.chips.bassBoost) out.push('Bass Boost');
+    if (sound.chips.vocal) out.push('voix en avant');
+    if (sound.chips.dynamic) out.push('compression');
+    if (sound.paramOn && sound.param?.some((p) => p.on && p.g)) out.push('EQ paramétrique');
+    if (sound.spatial?.on) out.push('spatial');
+    if (sound.hp.profile !== 'none') out.push(`écouteurs : ${HP_PROFILES[sound.hp.profile]?.name}`);
+    return out;
   }
 
   /** Résumé en langage clair des traitements actifs pour ce morceau (et de ce qui ne peut pas être réparé). */
@@ -238,6 +293,8 @@ export class SoundStudio {
     if (!out.length) out.push({ txt: 'Ce morceau sonne déjà bien : SIMBA le laisse tel quel.', cls: 'ok' });
     const qc = validQc(t, this.api.si?.gpFor(t));
     if (qc) out.push({ txt: qc.verdict === 'improved' ? '✓ Vérifié : amélioration mesurée.' : '✓ Vérifié : aucune dégradation.', cls: 'ok' });
+    const mine = this.userLayers();
+    if (mine.length) out.push({ txt: `Tes réglages appliqués en plus : ${mine.join(' · ')}.`, cls: 'dim' });
     const iss = (st.issues || []).join(' ');
     if (/compressé avec pertes/.test(iss)) out.push({ txt: 'Fichier compressé : les aigus perdus ne peuvent pas être recréés.', cls: 'dim' });
     else if (/Écrêtage/.test(iss)) out.push({ txt: 'Fichier saturé à l’origine : ce défaut ne peut pas être réparé.', cls: 'dim' });
@@ -437,15 +494,29 @@ export class SoundStudio {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset, S = this.S, a = this.api;
     if ('back' in d) { if (this.view === 'advanced') { this.view = 'simple'; this.render(); this.root.scrollTop = 0; } else a.back(); return; }
-    if ('easyAdv' in d) { this.view = 'advanced'; this.render(); this.root.scrollTop = 0; return; }
+    if ('easyAdv' in d || d.easyGo === 'mastering') { this.view = 'advanced'; this.render(); this.root.scrollTop = 0; return; }
+    if (d.easyGo) { ({ genre: () => a.openGenre(), eq: () => a.openEq(), audio: () => a.openStudioPanel('audio'), intel: () => a.openIntel() })[d.easyGo]?.(); return; }
+    if (d.easyHp) { sound.hp.profile = d.easyHp; saveSound(); a.engine.apply(); this.refresh(); return; }
+    if (d.easyStyle) {
+      const t = a.current(); if (!t) return;
+      if (d.easyStyle === 'auto') {
+        delete sound.giq.choice[t.id]; a.giq.changed();
+        if (S.sim === 'hybrid' && !t.sip?.user?.eq?.some((x) => x) && !Object.keys(t.sip?.user?.mods || {}).length) S.sim = 'auto';
+      } else {
+        a.giq.accept(t, d.easyStyle);   // mémorisé pour ce morceau (et appris par le Sound DNA)
+        if (S.sim === 'auto') S.sim = 'hybrid'; // un choix personnel = HYBRID : la courbe du style est appliquée
+      }
+      this.commit(); return;
+    }
     if (d.easyMode) {
       // AUTO garde les ajustements du morceau (HYBRID) s'il en a ; ORIGINAL : son d'origine
       S.on = true;
       const t = a.current();
-      S.sim = d.easyMode === 'original' ? 'original' : t?.sip?.user?.eq?.some((x) => x) ? 'hybrid' : 'auto';
+      const personal = t && (t.sip?.user?.eq?.some((x) => x) || sound.giq.choice[t.id]);
+      S.sim = d.easyMode === 'original' ? 'original' : personal ? 'hybrid' : 'auto';
       a.mastering.ab(false); this.commit(); return;
     }
-    if ('easyReset' in d) { const t = a.current(); if (t?.sip?.user) { delete t.sip.user.eq; a.saveSip(t); } if (S.sim === 'hybrid' && !Object.keys(t?.sip?.user?.mods || {}).length) S.sim = 'auto'; this.commit(); return; }
+    if ('easyReset' in d) { const t = a.current(); if (t?.sip?.user) { delete t.sip.user.eq; a.saveSip(t); } if (S.sim === 'hybrid' && !Object.keys(t?.sip?.user?.mods || {}).length && !sound.giq.choice[t?.id]) S.sim = 'auto'; this.commit(); return; }
     if ('ab' in d) { a.mastering.ab(!a.mastering.abOn); this.render(); a.onChange(); return; }
     if (d.mprof) { S.profile = d.mprof; a.mastering.ab(false); this.commit(); return; }
     if (d.msim) { S.sim = d.msim; a.mastering.ab(false); this.commit(); return; }
@@ -516,6 +587,7 @@ export class SoundStudio {
     if (d.mpreserve !== undefined) { S.preserve = el.checked; this.commit(); return; }
     if (d.mlight !== undefined) { S.light = el.checked; this.commit(); return; }
     if (d.mqc !== undefined) { S.qc = el.checked; this.commit(); return; }
+    if (d.easyFx !== undefined) { sound.chips[d.easyFx] = el.checked; saveSound(); this.api.engine.apply(); this.refresh(); return; }
     if (d.easyVol !== undefined) { S.target = el.checked ? -14 : null; this.commit(); return; }
     if (d.easyTrim !== undefined) {
       const t = this.api.current(); if (!t) return;

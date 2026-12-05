@@ -25,3 +25,19 @@ Sources : [Apple HIG, Tab bars](https://developer.apple.com/design/human-interfa
 | Boutons de 36 à 42 px, « Voir tout » de 16 px de haut | Zones tactiles portées à 44 px, sans changer l'apparence |
 | Onglet actif non annoncé aux lecteurs d'écran | `aria-current="page"` |
 Rien n'a été supprimé.
+
+## Le son : un seul endroit (v37)
+**Constat** : six écrans réglaient le son (Sound Studio, Genre IQ, Studio audio, « Sound Intelligence » du lecteur,
+Égaliseur avancé, page Son & Audio). Deux détecteurs de style s'additionnaient : l'ancien détecteur (en Auto par défaut)
+posait un égaliseur de style (ex. Hip-Hop, +6 dB de basses) **avant** le Studio, qui calcule ses corrections d'après le
+fichier d'origine. Ses corrections et son contrôle qualité portaient donc sur un son différent de celui entendu.
+
+**Réparation** : en AUTO / HYBRID, l'égaliseur posé automatiquement par l'ancien détecteur n'est plus appliqué.
+Un égaliseur réglé par l'utilisateur (mode manuel) et les effets activés par lui restent appliqués, et le Studio les affiche
+(« Tes réglages appliqués en plus : … »). MANUAL garde le comportement d'avant.
+
+**Organisation** : SIMBA SOUND STUDIO regroupe tout, de haut en bas : Son (AUTO / ORIGINAL, ce que SIMBA a fait,
+comparaison), À ton goût (graves / voix / aigus du morceau), Style (Genre IQ en simple : style reconnu, autres styles,
+choix pour le morceau), Écouteurs, Effets, Volume égal, Réglages avancés (Mastering et mesures, Genre IQ complet,
+Égaliseur 10 bandes, Studio audio, ancienne détection de genre). Le bouton casque du lecteur ouvre ce Studio.
+Rien n'a été supprimé.

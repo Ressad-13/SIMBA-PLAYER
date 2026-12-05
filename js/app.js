@@ -472,7 +472,7 @@ function closeOverlay() {
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-studio-open]')) { openMaster(); return; }
+  if (e.target.closest('[data-studio-open]')) { while (overlayStack.length) closeOverlay(); openMaster(); return; }
   if (e.target.closest('[data-lib-open]')) { libOpen ? closeLibrary() : openLibrary(); return; }
   if (e.target.closest('[data-lib-close]')) { closeLibrary(); return; }
   const folder = e.target.closest('[data-folder]');
@@ -2113,6 +2113,8 @@ const soundStudio = new SoundStudio($('screen-master'), {
   getTracks: () => state.tracks,
   saveFile,
   openStudioPanel: (p) => { toolsView.open(p); push('screen-studio'); },
+  openEq: () => openOverlay('eq'),
+  openIntel: () => openOverlay('intelligence'),
   onChange: () => { if (overlayStack.includes('player')) renderPlayer(); },
 });
 /* ---------- SIMBA GENRE IQ ---------- */

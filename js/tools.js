@@ -10,9 +10,9 @@ import { esc, fmtTime } from './util.js';
 import { I } from './icons.js';
 
 export const STUDIO_PANELS = {
-  master: { icon: 'sparkles', title: 'SIMBA Sound Studio', sub: 'Mastering temps réel, LUFS, True Peak, A/B' },
-  genre: { icon: 'wave', title: 'SIMBA Genre IQ', sub: 'Style détecté, 123 profils d’égalisation, Sound DNA' },
-  audio: { icon: 'wave', title: 'Studio audio', sub: 'Crossfade, volume, EQ paramétrique, écouteurs, spatial' },
+  master: { icon: 'sparkles', title: 'SIMBA Sound Studio', sub: 'Tout le son : AUTO, style, écouteurs, effets' },
+  genre: { icon: 'wave', title: 'SIMBA Genre IQ (avancé)', sub: '123 profils d’égalisation, éditeur, Sound DNA' },
+  audio: { icon: 'wave', title: 'Studio audio (avancé)', sub: 'Crossfade, volume, EQ paramétrique, spatial' },
   dj: { icon: 'bars', title: 'SIMBA DJ Engine', sub: 'BPM, tempo, transitions, mode DJ' },
   gestures: { icon: 'mic', title: 'Gestes & commande vocale', sub: 'Gestes personnalisables, voix' },
   sleep: { icon: 'moon', title: 'Sommeil & réveil', sub: 'Minuteur, réveil musical' },
