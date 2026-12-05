@@ -95,11 +95,14 @@
       <div id="searchResults" class="track-rows" hidden></div>
     </section>
 
-    <!-- ============ TOUS LES TITRES ============ -->
-    <section id="screen-library" class="screen" data-tab="library" hidden>
+    <!-- ============ TOUS LES TITRES (fenêtre latérale) ============ -->
+    <section id="screen-library" class="screen lib-drawer" role="dialog" aria-label="Bibliothèque" hidden>
       <header class="page-head">
         <h1>Mes titres</h1>
-        <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
+        <span class="lib-head-btns">
+          <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
+          <button class="square-btn" data-lib-close data-i="close" aria-label="Fermer la bibliothèque"></button>
+        </span>
       </header>
       <div class="pills" id="sortPills">
         <button data-sort="recent" class="on">Récents</button>
@@ -127,6 +130,10 @@
     <section id="screen-genre" class="screen push" hidden></section>
   </div>
 
+  <!-- ============ BIBLIOTHÈQUE : accès latéral ============ -->
+  <button id="libSide" class="lib-side" data-lib-open data-i="note" aria-label="Bibliothèque" aria-expanded="false"></button>
+  <div id="libScrim" class="lib-scrim" data-lib-close hidden></div>
+
   <!-- ============ MINI LECTEUR + ONGLETS ============ -->
   <div class="dock">
     <div id="miniPlayer" class="mini" hidden>
@@ -138,7 +145,6 @@
     </div>
     <nav class="tabbar" aria-label="Navigation">
       <button class="tab active" data-tab-go="home"><span data-i="home"></span>Accueil</button>
-      <button class="tab" data-tab-go="library"><span data-i="note"></span>Bibliothèque</button>
       <button class="tab" data-tab-go="stats"><span data-i="bars"></span>Statistiques</button>
       <button class="tab" data-tab-go="settings"><span data-i="gear"></span>Paramètres</button>
     </nav>
