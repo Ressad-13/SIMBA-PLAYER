@@ -248,7 +248,7 @@ export class ToolsView {
       <section class="card pad">
         ${sw('data-pref="importSkipDup"', this.api.prefs.importSkipDup, 'Ignorer les doublons à l’import', 'Même nom de fichier et même taille qu’un titre existant')}
         ${sw('data-pref="autoAnalyze"', this.api.prefs.autoAnalyze, 'Analyser après l’import', 'BPM et niveau sonore (DJ Engine, Volume Intelligence)')}
-        <div class="btn-pair"><button class="outline-btn" data-act="import">＋ Fichiers</button>${dirOk ? '<button class="outline-btn" data-act="import-dir">＋ Dossier</button>' : '<button class="outline-btn" data-act="import-lrc">＋ Paroles .lrc</button>'}</div>
+        <div class="btn-pair"><button class="outline-btn" data-act="import">＋ Importer…</button>${dirOk ? '<button class="outline-btn" data-act="import-dir">＋ Dossier</button>' : '<button class="outline-btn" data-act="import-lrc">＋ Paroles .lrc</button>'}</div>
       </section>
 
       <h3 class="sub-title">Duplicate Detector</h3>

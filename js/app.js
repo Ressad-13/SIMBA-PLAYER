@@ -27,6 +27,7 @@ import { VoiceControl } from './voice.js';
 import { DownloadManager } from './downloads.js';
 import { buildBackup, writeMp3Tags, saveFile, pickText } from './library.js';
 import { searchCovers, fetchCover } from './covers.js';
+import { unzip, isZip } from './zip.js';
 import { I } from './icons.js';
 import { esc, fmtTime, fmtDur, hash, toast } from './util.js';
 
@@ -1293,7 +1294,35 @@ function previous() {
 /* ======================= Bibliothèque ======================= */
 
 const fileInput = $('fileInput');
-function openPicker() { fileInput.click(); }
+/* Import : fichiers (plusieurs à la fois), dossier complet (si le navigateur le permet), dossiers compressés (.zip,
+   plusieurs à la fois — c'est ainsi qu'on importe des dossiers sur iPhone : Fichiers › Sélectionner › Compresser). */
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const DIR_OK = 'webkitdirectory' in document.createElement('input') && !IS_IOS;
+function pickFiles() { fileInput.click(); }
+function pickFolder() {
+  const i = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+  i.webkitdirectory = true;
+  i.onchange = () => importFiles(i.files);
+  i.click();
+}
+function openPicker() {
+  const items = [{ id: 'files', label: 'Fichiers', sub: 'Un ou plusieurs à la fois (« Sélectionner » dans Fichiers) · les .zip sont décompressés', icon: 'import' }];
+  if (DIR_OK) items.push({ id: 'folder', label: 'Un dossier complet', sub: 'Toutes ses musiques, sous-dossiers compris', icon: 'folder' });
+  items.push({ id: 'zip', label: 'Plusieurs dossiers à la fois', sub: IS_IOS ? 'Compresse-les dans l’app Fichiers, puis importe le .zip' : 'En dossiers compressés (.zip)', icon: 'folder' });
+  openSheet({
+    title: 'Importer de la musique', items,
+    onPick: (id) => {
+      if (id === 'files') pickFiles();
+      if (id === 'folder') pickFolder();
+      if (id === 'zip') {
+        openPanel(`<h3>Importer plusieurs dossiers</h3>
+          <ol class="zip-steps"><li>Ouvre l’app <b>Fichiers</b> et va là où sont tes dossiers.</li><li>Appuie sur <b>⋯</b> › <b>Sélectionner</b>, puis coche un ou plusieurs dossiers.</li><li>Appuie sur <b>⋯</b> (en bas à droite) › <b>Compresser</b> : un fichier .zip est créé.</li><li>Reviens ici et choisis ce .zip (tu peux en choisir plusieurs, et mélanger avec des fichiers).</li></ol>
+          <p class="note small">SIMBA décompresse l’archive et importe toutes les musiques, sous-dossiers compris. Le .zip d’origine n’est pas modifié.</p>
+          <button class="glow-btn wide" id="zipPick">Choisir les fichiers .zip</button>`, (el) => el.querySelector('#zipPick').addEventListener('click', () => { closeSheet(); pickFiles(); }));
+      }
+    },
+  });
+}
 fileInput.addEventListener('change', async (e) => {
   await importFiles(e.target.files);
   e.target.value = '';
@@ -1335,7 +1364,17 @@ async function enrich(track, file) {
 }
 
 async function importFiles(files) {
-  const all = [...files];
+  let all = [...files];
+  // Dossiers compressés (.zip) : leurs musiques, vidéos et paroles sont extraites (sous-dossiers compris)
+  const zips = all.filter(isZip);
+  if (zips.length) {
+    all = all.filter((f) => !isZip(f));
+    for (const z of zips) {
+      toast(`Décompression de « ${z.name} »…`);
+      try { all.push(...await unzip(z, (n) => /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff?|alac|mp4|m4v|mov|webm|lrc|txt)$/i.test(n))); }
+      catch (err) { toast(`« ${z.name} » : ${err.message || 'archive illisible'}`); }
+    }
+  }
   const lyricFiles = all.filter((f) => /\.(lrc|txt)$/i.test(f.name));
   const list = all.filter((f) => !lyricFiles.includes(f) && (f.type.startsWith('audio/') || isVideoFile(f) || /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff?|alac)$/i.test(f.name)));
   if (!list.length && !lyricFiles.length) { toast('Aucun fichier audio ou vidéo reconnu'); return; }
