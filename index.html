@@ -58,7 +58,10 @@
     <!-- ============ ACCUEIL / BIBLIOTHÈQUE ============ -->
     <section id="screen-home" class="screen active" data-tab="home">
       <header class="page-head">
-        <h1>Bibliothèque</h1>
+        <span class="lib-head-left">
+          <button id="libSide" class="square-btn lib-open-btn" data-lib-open data-i="note" aria-label="Bibliothèque" aria-expanded="false"></button>
+          <h1>Bibliothèque</h1>
+        </span>
         <button class="square-btn" data-action="import" data-i="import" aria-label="Importer de la musique"></button>
       </header>
 
@@ -131,7 +134,6 @@
   </div>
 
   <!-- ============ BIBLIOTHÈQUE : accès latéral ============ -->
-  <button id="libSide" class="lib-side" data-lib-open data-i="note" aria-label="Bibliothèque" aria-expanded="false"></button>
   <div id="libScrim" class="lib-scrim" data-lib-close hidden></div>
 
   <!-- ============ MINI LECTEUR + ONGLETS ============ -->
