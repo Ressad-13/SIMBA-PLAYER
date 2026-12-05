@@ -123,6 +123,7 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
   margin-bottom: 22px;
 }
 .search > span { width: 20px; height: 20px; color: #c6c9e8; flex: none; }
+.search-hint { margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted); }
 .search input {
   flex: 1; min-width: 0; height: 100%;
   border: 0; outline: 0; background: none;
@@ -327,7 +328,7 @@ body.has-mini .screen { padding-bottom: calc(var(--dock-h) + var(--mini-h) + var
 .mini-progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--grad); box-shadow: 0 0 6px var(--glow-c); }
 
 .tabbar {
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--dock-h) + var(--safe-b));
   padding: 8px 0 var(--safe-b);
   margin: 0 -12px;
