@@ -418,12 +418,13 @@ export class AmbientDriver {
 
   draw(t, dt) {
     const fx = this.features.update(t, dt);
-    const v = `${fx.bass.toFixed(3)}|${fx.energy.toFixed(3)}|${fx.beatPulse.toFixed(3)}`;
+    // 2 décimales suffisent à l'œil : moins de recalculs de style à chaque image (lecteur plus fluide)
+    const v = `${fx.bass.toFixed(2)}|${fx.energy.toFixed(2)}|${fx.beatPulse.toFixed(2)}`;
     if (v === this.prev) return;
     this.prev = v;
     const s = this.root.style;
-    s.setProperty('--bass', fx.bass.toFixed(3));
-    s.setProperty('--energy', fx.energy.toFixed(3));
-    s.setProperty('--beat', fx.beatPulse.toFixed(3));
+    s.setProperty('--bass', fx.bass.toFixed(2));
+    s.setProperty('--energy', fx.energy.toFixed(2));
+    s.setProperty('--beat', fx.beatPulse.toFixed(2));
   }
 }
