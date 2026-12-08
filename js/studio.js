@@ -235,7 +235,7 @@ export class SoundStudio {
 
       <h3 class="sub-title">Réglages avancés</h3>
       <section class="card link-card easy-links">
-        ${[['mastering', 'sparkles', 'Mastering et mesures', 'Modules, LUFS, True Peak, contrôle qualité, MANUAL'], ['genre', 'wave', 'Genre IQ complet', '123 profils, éditeur 31 bandes, Sound DNA'], ['eq', 'wave', 'Égaliseur 10 bandes', 'Pour tous les morceaux'], ['audio', 'headphones', 'Studio audio', 'Crossfade, EQ paramétrique, spatial, réglage fin des écouteurs'], ['intel', 'mic', 'Ancienne détection de genre', 'Sound Intelligence (version précédente)']].map(([k, ic, l, sub]) => `
+        ${[['mastering', 'mastering', 'Mastering et mesures', 'Modules, LUFS, True Peak, contrôle qualité, MANUAL'], ['genre', 'genreIQ', 'Genre IQ complet', '123 profils, éditeur 31 bandes, Sound DNA'], ['eq', 'equalizer', 'Égaliseur 10 bandes', 'Pour tous les morceaux'], ['audio', 'faders', 'Studio audio', 'Crossfade, EQ paramétrique, spatial, réglage fin des écouteurs'], ['intel', 'wave', 'Ancienne détection de genre', 'Sound Intelligence (version précédente)']].map(([k, ic, l, sub]) => `
           <button class="link-row" data-easy-go="${k}"${k === 'mastering' ? ' data-easy-adv' : ''}><span class="li-icon">${I[ic]}</span><span>${l}<small>${sub}</small></span><span class="chev">${I.chevron}</span></button>`).join('')}
       </section>`;
     this.canvas = null;

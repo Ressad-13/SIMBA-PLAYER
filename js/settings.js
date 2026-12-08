@@ -304,7 +304,7 @@ export class SettingsView {
       <header class="bar-head">
         <button class="plain-btn" data-home aria-label="Fermer">${I.minimize}</button>
         <h1>Paramètres</h1>
-        <button class="plain-btn" data-sub="about" aria-label="À propos">${I.sparkle}</button>
+        <button class="plain-btn" data-sub="about" aria-label="À propos">${I.info}</button>
       </header>
 
       <div class="gear-hero">${GEAR}</div>
@@ -331,7 +331,7 @@ export class SettingsView {
       </section>
 
       <section class="card link-card">
-        ${link('visual', 'sparkles', 'Expérience visuelle')}
+        ${link('visual', 'eye', 'Expérience visuelle')}
         ${link('audio', 'speaker', 'Son &amp; Audio')}
         ${link('files', 'folder', 'Gestion des fichiers')}
         ${link('privacy', 'shield', 'Confidentialité')}
@@ -378,7 +378,7 @@ export class SettingsView {
           ${sw('processing', 'Traitement audio SIMBA', 'Égaliseur, effets et visualiseur réactif. Écran verrouillé, SIMBA passe automatiquement sur le lecteur d’iOS pour que la musique continue (sans effets). Prend effet au redémarrage.')}
         </section>
         <section class="card link-card">
-          <button class="link-row" data-studio="master"><span class="li-icon">${I.sparkles}</span><span>SIMBA Sound Studio<small>Tout le son au même endroit : AUTO, style, écouteurs, effets</small></span><span class="chev">${I.chevron}</span></button>
+          <button class="link-row" data-studio="master"><span class="li-icon">${I.soundStudio}</span><span>SIMBA Sound Studio<small>Tout le son au même endroit : AUTO, style, écouteurs, effets</small></span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="intelligence"><span class="li-icon">${I.headphones}</span><span>Ancienne détection de genre<small>Sound Intelligence (version précédente)</small></span><span class="chev">${I.chevron}</span></button>
           <button class="link-row" data-act="eq"><span class="li-icon">${I.wave}</span><span>Égaliseur avancé</span><span class="chev">${I.chevron}</span></button>
         </section>

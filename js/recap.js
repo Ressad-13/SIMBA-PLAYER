@@ -13,7 +13,7 @@ export function openRecap({ artFor, year = new Date().getFullYear() }) {
   if (d.total < 60) {
     slides.push(`
       <div class="rs-center">
-        <span class="rs-ic">${I.sparkles}</span>
+        <span class="rs-ic">${I.recap}</span>
         <h2>Ta rétrospective ${year}</h2>
         <p>Pas encore assez d’écoutes cette année. Lance ta musique : ta rétrospective se remplira au fil des jours.</p>
       </div>`);
