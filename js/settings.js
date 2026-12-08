@@ -10,7 +10,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '54 · sortie de l’app : relais en fondu, sans trou'; // à faire évoluer avec le cache du service worker
+export const BUILD = '57 · arrière-plan : position conservée, jamais de reprise à 0:00'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {

@@ -70,7 +70,8 @@ function saveState() {
   try {
     localStorage.setItem('simba:settings', JSON.stringify({
       shuffle: state.shuffle, repeat: state.repeat, lastId: state.currentId, queue: state.queue.slice(0, 500),
-      lastTime: prefs.resume ? Math.floor(state.pendingTime ?? audio.currentTime ?? 0) : 0,
+      // Position fiable au dixième de seconde (audio.position : jamais 0 à cause d'un lecteur vidé par iOS)
+      lastTime: prefs.resume ? Math.round((state.pendingTime ?? audio.position ?? 0) * 10) / 10 : 0,
       vizMode,
     }));
   } catch { /* ignore */ }
@@ -148,6 +149,7 @@ async function onVisibility() {
   const seq = ++visSeq;
   if (state.currentId) bgLog(`${hidden ? 'APP MASQUÉE' : 'APP VISIBLE'} · ${audio.paused ? 'en pause' : 'joue'} · lecteur ${audio.native ? 'natif' : 'SIMBA'} · moteur ${engine.active ? engine.ctx.state : 'inactif'}`);
   if (hidden) {
+    saveState();                          // position enregistrée AVANT qu'iOS gèle la page (ou la ferme pour libérer de la mémoire)
     if (xf.state !== 'idle') xf.reset(); // écran verrouillé : le lecteur natif enchaîne sans fondu
     audio.sync();                         // relais immédiat, sans attente (voir DualAudio.handoffToNativeNow)
     return;
@@ -169,6 +171,9 @@ document.addEventListener('visibilitychange', onVisibility);
 document.addEventListener('visibilitychange', () => { if (document.hidden && voice?.listening) voice.stop(); });
 addEventListener('pagehide', onVisibility);
 addEventListener('pageshow', onVisibility);
+// Page gelée ou fermée par le système : dernière chance d'enregistrer titre, file d'attente et position exacte
+addEventListener('pagehide', () => saveState());
+document.addEventListener('freeze', () => saveState());
 engine.enabled = prefs.processing;
 // Couche commune d'analyse audio + boucle d'animation partagée par tous les effets visuels
 const loop = new FrameLoop();
@@ -1260,7 +1265,9 @@ async function play(id) {
   // Commande « lecture » reçue écran verrouillé (AirPods, écran de verrouillage) : le lecteur natif
   // joue, on ne touche pas au moteur (suspendu par iOS en arrière-plan)
   if (id == null && document.hidden && audio.getAttribute('src')) {
-    try { await audio.play(); } catch (e) { bgLog(`lecture refusée (arrière-plan) : ${e.name}`); }
+    // Commande de l'écran verrouillé / des écouteurs : le moteur SIMBA est suspendu par iOS, le son doit
+    // sortir du lecteur natif, calé sur la position actuelle (jamais de reprise à 0:00).
+    try { if (engine.active && !audio.native) await audio.prepareNative(); await audio.play(); } catch (e) { bgLog(`lecture refusée (arrière-plan) : ${e.name}`); }
     return;
   }
   if (id != null && id !== state.currentId) {
@@ -2620,8 +2627,11 @@ $('splash')?.addEventListener('click', hideSplash); // toucher pour passer
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || reloaded) return;
       reloaded = true;
-      // Pas de rechargement en pleine lecture : il se fera au prochain lancement
-      if (audio.paused) location.reload();
+      // Jamais de rechargement quand un titre est chargé : une pause imposée par iOS (autre app, appel) ressemble à
+      // une pause, et recharger ferait perdre la session (titre relancé, position perdue). La nouvelle version
+      // s'appliquera au prochain lancement de l'app ; les données ne sont pas concernées.
+      if (!state.currentId && !document.hidden) location.reload();
+      else bgLog('nouvelle version prête : appliquée au prochain lancement (session de lecture conservée)');
     });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update?.()).catch(() => {});
   }
