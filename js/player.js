@@ -130,16 +130,29 @@ export class DualAudio extends EventTarget {
 
   get src() { return this.el.src; }
   set src(v) {
+    this.lastPos = 0; // nouveau titre : la position de référence repart de zéro (et seulement dans ce cas)
     this.fx.src = v;
     if (this.useMirror() || this.el === this.nat) this.nat.src = v;
   }
   get currentTime() { return this.el.currentTime; }
   set currentTime(v) {
+    this.lastPos = Number(v) || 0; // déplacement demandé (y compris un retour volontaire à 0:00)
     this.el.currentTime = v;
     if (this.other.getAttribute('src')) { try { this.other.currentTime = v; } catch { /* ignore */ } }
   }
+  /**
+   * Position fiable du titre en cours. Pendant un relais ou une coupure iOS, le lecteur peut afficher 0
+   * (fichier rechargé, lecteur vidé) alors que le titre n'a jamais été remis au début : on garde alors la
+   * dernière position connue. Sert à l'enregistrement de la reprise.
+   */
+  get position() {
+    const c = this.el.currentTime || 0;
+    return c > 0.5 || !(this.lastPos > 0.5) ? c : this.lastPos;
+  }
   get duration() { return this.el.duration; }
-  get paused() { return this.el.paused; }
+  // Pendant le démarrage du lecteur natif (relais en arrière-plan), la lecture est en cours même si iOS
+  // n'a pas encore confirmé : sinon l'app croit à une pause (état « pause » enregistré, mise à jour forcée…).
+  get paused() { return this.el.paused && !this.starting; }
   get ended() { return this.el.ended; }
   get error() { return this.el.error; }
   get readyState() { return this.el.readyState; }
@@ -177,11 +190,16 @@ export class DualAudio extends EventTarget {
     const nat = this.nat, src = from.getAttribute('src');
     const playing = !!src && !from.paused && !from.ended;
     const t = from.currentTime || this.lastPos || 0;
-    this.el = nat;
-    if (src && nat.getAttribute('src') !== src) {
-      nat.src = src;
-      nat.addEventListener('loadedmetadata', () => { try { nat.currentTime = t; } catch { /* ignore */ } }, { once: true });
+    // Le lecteur natif n'a pas ce titre chargé (miroir absent ou vidé par iOS) : le charger maintenant le ferait
+    // démarrer à 0:00 avant tout recalage (la page est gelée juste après) : pas de relais dans ce cas.
+    if (src && (nat.getAttribute('src') !== src || nat.readyState < 2)) {
+      bgLog(`relais → natif impossible : lecteur natif pas prêt (état ${nat.readyState}) → pause à ${t.toFixed(1)} s`);
+      // Le moteur SIMBA va être suspendu par iOS : le titre défilerait sans son. On le met en pause à sa position ;
+      // le bouton Lecture de l'écran verrouillé le relancera ensuite sur le lecteur natif (voir prepareNative).
+      if (playing) this.pause();
+      return;
     }
+    this.el = nat;
     const gap = src ? nat.currentTime - t : 0;
     let seek = false;
     if (src && nat.getAttribute('src') === src && (nat.ended || (nat.paused && nat.currentTime < 0.5 && t > 1) || Math.abs(gap) > HANDOFF_SEEK)) {
@@ -197,21 +215,46 @@ export class DualAudio extends EventTarget {
     bgLog(`relais → natif à ${t.toFixed(2)} s · écart ${Math.round(gap * 1000)} ms · ${seek ? 'recalage' : 'sans recalage'}${nat.paused ? ' · relance' : ''}`);
     setTimeout(() => { if (this.el === nat && playing) { const dt = (performance.now() - t0) / 1000, adv = nat.currentTime - p0; bgLog(`natif : ${adv.toFixed(2)} s joués en ${dt.toFixed(2)} s${adv < dt - 0.4 ? ' ⚠ blocage' : ''}`); } }, 2000);
     if (playing && nat.paused) {
+      this.starting = true;
       const p = nat.play();
       p?.then?.(() => bgLog(`relais → natif (démarré à ${t.toFixed(1)} s)`)).catch?.((e) => {
         bgLog(`relais → natif refusé : ${e.name} → reste sur SIMBA`);
         if (this.el !== nat) return;
         this.el = from; from.muted = false; nat.muted = true;
         this.onSwitch?.(false, 'après');
-      });
+      }).finally?.(() => { this.starting = false; });
+      if (!p) this.starting = false;
     }
     this.onSwitch?.(true, 'après');
-    this.dispatchEvent(new Event(this.el.paused ? 'pause' : 'play'));
+    // État annoncé d'après l'intention (le lecteur natif peut mettre un instant à confirmer qu'il joue)
+    this.dispatchEvent(new Event(playing || !this.el.paused ? 'play' : 'pause'));
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('handoff'));
   }
 
   pause() { this.lastPauseCall = Date.now(); this.fx.pause(); this.nat.pause(); }
+
+  /**
+   * App masquée (écran verrouillé, autre app) et lecture demandée par une commande système : le son doit sortir
+   * du lecteur natif, le moteur SIMBA étant suspendu par iOS. Appelé dans le geste de la commande, avant play().
+   * Le lecteur natif est calé sur la position actuelle avant de jouer : jamais de départ à 0:00.
+   */
+  async prepareNative() {
+    if (this.el === this.nat) return;
+    const from = this.el, nat = this.nat, src = from.getAttribute('src');
+    if (!src) return;
+    const t = from.currentTime || this.lastPos || 0;
+    ++this.switchTok;
+    if (nat.getAttribute('src') !== src) nat.src = src;
+    await seekWhenReady(nat, t, 1500);
+    nat.playbackRate = from.playbackRate;
+    this.el = nat;
+    this.onSwitch?.(true, 'avant');
+    nat.muted = false; from.muted = true;
+    this.onSwitch?.(true, 'après');
+    bgLog(`commande système : son rendu au lecteur natif à ${t.toFixed(1)} s`);
+    this.dispatchEvent(new Event('handoff'));
+  }
 
   keepInSync() {
     const a = this.el, b = this.other;
