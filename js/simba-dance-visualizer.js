@@ -57,13 +57,13 @@ export class DanceVisualizer {
         </div>
         <label class="dz-int"><span>Intensité</span><input type="range" min="20" max="150" step="5" data-dz-int aria-label="Intensité de la danse"><b class="dz-int-v"></b></label>
         <div class="dz-tools">
-          <button data-dz="avatars">${I.headphones}<small>Avatar</small></button>
-          <button data-dz="custom">${I.palette}<small>Look</small></button>
+          <button data-dz="avatars">${I.avatar}<small>Avatar</small></button>
+          <button data-dz="custom">${I.look}<small>Look</small></button>
           <button data-dz="random">${I.shuffle}<small>Aléatoire</small></button>
           <button data-dz="pause">${I.pause}<small>Pause</small></button>
-          <button data-dz="duo">${I.sparkles}<small>Duo</small></button>
-          <button data-dz="cover">${I.note}<small>Pochette</small></button>
-          <button data-dz="reset">${I.back}<small>Réinit.</small></button>
+          <button data-dz="duo">${I.duo}<small>Duo</small></button>
+          <button data-dz="cover">${I.cover}<small>Pochette</small></button>
+          <button data-dz="reset">${I.reset}<small>Réinit.</small></button>
         </div>
       </div>
       <div class="dz-sheet" hidden><div class="dz-sheet-in"></div></div>`;
@@ -156,7 +156,7 @@ export class DanceVisualizer {
       <div class="dz-tabs">${tabs.map(([k, l]) => `<button data-dz-pick="cat:${k}" class="${k === cat ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="dz-grid">${list.map((a) => `<div class="dz-card ${a.id === S.avatar ? 'on' : ''}"><button class="dz-card-main" data-dz-pick="avatar:${a.id}"><img data-thumb="${a.id}" alt=""><span><b>${esc(a.name)}</b><small>${a.sex === 'f' ? 'Femme' : 'Homme'} · ${esc(CATEGORIES[a.category] || '')}</small></span></button>
         <button class="dz-fav ${S.favorites.includes(a.id) ? 'on' : ''}" data-dz-pick="fav:${a.id}" aria-label="Favori">${S.favorites.includes(a.id) ? I.heartFill : I.heart}</button></div>`).join('') || '<p class="dz-pred">Aucun avatar dans cette catégorie.</p>'}</div>
-      <div class="dz-actions"><button data-dz-pick="randomAvatar">${I.shuffle} Avatar aléatoire</button><button data-dz-pick="partner">${I.sparkles} Partenaire du duo : ${esc(AVATAR_LIBRARY.find((a) => a.id === S.partner)?.name || '')}</button></div>`;
+      <div class="dz-actions"><button data-dz-pick="randomAvatar">${I.shuffle} Avatar aléatoire</button><button data-dz-pick="partner">${I.duo} Partenaire du duo : ${esc(AVATAR_LIBRARY.find((a) => a.id === S.partner)?.name || '')}</button></div>`;
   }
 
   sheet_custom() {
@@ -171,7 +171,7 @@ export class DanceVisualizer {
       <h4>Bas</h4>${chips('bottom', OPTIONS.bottom, d.bottom)}${sw('bottomColor', OUTFIT_COLORS, d.bottomColor)}
       <h4>Chaussures</h4>${chips('shoes', OPTIONS.shoes, d.shoes)}${sw('shoeAccent', OUTFIT_COLORS, d.shoeAccent)}
       <h4>Accessoires</h4><div class="dz-chips small">${Object.entries(OPTIONS.acc).map(([k, l]) => `<button data-dz-pick="acc:${k}" class="${d.acc.includes(k) ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="dz-actions"><button data-dz="reset">${I.back} Réinitialiser cet avatar</button></div>`;
+      <div class="dz-actions"><button data-dz="reset">${I.reset} Réinitialiser cet avatar</button></div>`;
   }
 
   onPick(btn) {

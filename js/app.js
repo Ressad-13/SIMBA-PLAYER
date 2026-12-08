@@ -931,7 +931,7 @@ function trackActions(id, ctx) {
   if (!t) return null;
   const inPlaylist = ctx?.startsWith('playlist:') ? ctx.slice(9) : null;
   const items = [
-    { id: 'next', label: 'Lire ensuite', icon: 'fwd' },
+    { id: 'next', label: 'Lire ensuite', icon: 'playNext' },
     { id: 'queue', label: 'Ajouter à la file d’attente', icon: 'list' },
     { id: 'playlist', label: 'Ajouter à une playlist', icon: 'plus' },
     { id: 'fav', label: t.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: t.favorite ? 'heartFill' : 'heart' },
@@ -1712,6 +1712,7 @@ function renderModes() {
   const r = $('repeatBtn');
   r.classList.toggle('on', state.repeat !== 'off');
   r.classList.toggle('one', state.repeat === 'one');
+  r.innerHTML = state.repeat === 'one' ? I.repeatOne : I.repeat; // icône dédiée « répéter ce titre »
   r.setAttribute('aria-label', { off: 'Répéter : non', all: 'Répéter : tout', one: 'Répéter : ce titre' }[state.repeat]);
 }
 
@@ -2035,16 +2036,16 @@ const np = new NowPlaying({
   onBadge: () => { if (overlayStack.includes('player')) renderPlayer(); },
   swipeEnabled: () => prefs.gestures.swipeTrack !== false,
   extraItems: () => [
-    { id: 'genre', label: 'SIMBA Genre IQ', sub: (() => { const gp = current() ? giq.resolve(current()) : null; return gp ? `Profil : ${gp.name}` : sound.giq.mode === 'original' ? 'ORIGINAL : sans correction' : 'Style et profil d’égalisation'; })(), icon: 'wave' },
-    { id: 'master', label: 'SIMBA Sound Studio', sub: `Sound Intelligence : ${SIM_MODES[simMode()].name}${mastering.abOn ? ' · A/B original' : ''}`, icon: 'sparkles' },
-    { id: 'vinyl', label: vinylOn ? 'Vue pochette' : 'Vue vinyle 3D', sub: 'Platine synchronisée avec la lecture', icon: 'note' },
+    { id: 'genre', label: 'SIMBA Genre IQ', sub: (() => { const gp = current() ? giq.resolve(current()) : null; return gp ? `Profil : ${gp.name}` : sound.giq.mode === 'original' ? 'ORIGINAL : sans correction' : 'Style et profil d’égalisation'; })(), icon: 'genreIQ' },
+    { id: 'master', label: 'SIMBA Sound Studio', sub: `Sound Intelligence : ${SIM_MODES[simMode()].name}${mastering.abOn ? ' · A/B original' : ''}`, icon: 'soundStudio' },
+    { id: 'vinyl', label: vinylOn ? 'Vue pochette' : 'Vue vinyle 3D', sub: 'Platine synchronisée avec la lecture', icon: 'vinyl' },
     { id: 'voice', label: 'Commande vocale', sub: voice.supported ? '« joue… », « suivant », « pause »' : 'Indisponible sur cet appareil', icon: 'mic' },
-    { id: 'dj', label: 'SIMBA DJ Engine', sub: current()?.bpm ? `${current().bpm} BPM · suggestions d’enchaînement` : 'Tempo, transitions, mode DJ', icon: 'bars' },
-    { id: 'share', label: 'Partager l’écoute', sub: 'Envoyer ce que tu écoutes', icon: 'import' },
+    { id: 'dj', label: 'SIMBA DJ Engine', sub: current()?.bpm ? `${current().bpm} BPM · suggestions d’enchaînement` : 'Tempo, transitions, mode DJ', icon: 'dj' },
+    { id: 'share', label: 'Partager l’écoute', sub: 'Envoyer ce que tu écoutes', icon: 'share' },
     { id: 'wake', label: 'Sommeil & réveil', sub: prefs.wake.on ? `Réveil à ${prefs.wake.time} (app ouverte)` : 'Réveil musical', icon: 'moonSmall' },
-    { id: 'eq', label: 'Égaliseur 10 bandes', sub: 'Pour tous les morceaux', icon: 'wave' },
-    { id: 'viz', label: 'Style du visualiseur', sub: 'Change l’animation sous le titre', icon: 'sparkle' },
-    { id: 'dance', label: 'SIMBA Dance 3D', sub: 'Avatars créés par l’app, qui dansent sur la musique', icon: 'sparkles' },
+    { id: 'eq', label: 'Égaliseur 10 bandes', sub: 'Pour tous les morceaux', icon: 'equalizer' },
+    { id: 'viz', label: 'Style du visualiseur', sub: 'Change l’animation sous le titre', icon: 'visualizer' },
+    { id: 'dance', label: 'SIMBA Dance 3D', sub: 'Avatars créés par l’app, qui dansent sur la musique', icon: 'dance3d' },
   ],
   onExtra: (id) => {
     if (id === 'master') { closeOverlay(); openMaster(); }

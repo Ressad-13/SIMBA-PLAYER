@@ -278,7 +278,7 @@ export class StatsView {
       </section>
 
       <button class="recap-card" data-recap>
-        <span class="rc-ic">${I.sparkles}</span>
+        <span class="rc-ic">${I.recap}</span>
         <span><strong>Ta rétrospective ${new Date().getFullYear()}</strong><small>Ton année en musique, en quelques écrans</small></span>
         <span class="chev">${I.chevron}</span>
       </button>

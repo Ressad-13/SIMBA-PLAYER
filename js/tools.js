@@ -10,15 +10,15 @@ import { esc, fmtTime } from './util.js';
 import { I } from './icons.js';
 
 export const STUDIO_PANELS = {
-  master: { icon: 'sparkles', title: 'SIMBA Sound Studio', sub: 'Tout le son : AUTO, style, écouteurs, effets' },
-  genre: { icon: 'wave', title: 'SIMBA Genre IQ (avancé)', sub: '123 profils d’égalisation, éditeur, Sound DNA' },
-  audio: { icon: 'wave', title: 'Studio audio (avancé)', sub: 'Crossfade, volume, EQ paramétrique, spatial' },
-  dj: { icon: 'bars', title: 'SIMBA DJ Engine', sub: 'BPM, tempo, transitions, mode DJ' },
+  master: { icon: 'soundStudio', title: 'SIMBA Sound Studio', sub: 'Tout le son : AUTO, style, écouteurs, effets' },
+  genre: { icon: 'genreIQ', title: 'SIMBA Genre IQ (avancé)', sub: '123 profils d’égalisation, éditeur, Sound DNA' },
+  audio: { icon: 'faders', title: 'Studio audio (avancé)', sub: 'Crossfade, volume, EQ paramétrique, spatial' },
+  dj: { icon: 'dj', title: 'SIMBA DJ Engine', sub: 'BPM, tempo, transitions, mode DJ' },
   gestures: { icon: 'mic', title: 'Gestes & commande vocale', sub: 'Gestes personnalisables, voix' },
   sleep: { icon: 'moon', title: 'Sommeil & réveil', sub: 'Minuteur, réveil musical' },
   library: { icon: 'folder', title: 'Bibliothèque', sub: 'Doublons, vérification, sauvegarde, import' },
-  downloads: { icon: 'import', title: 'Téléchargements', sub: 'Fichiers audio depuis une URL directe' },
-  cloud: { icon: 'shield', title: 'Cloud & playlists', sub: 'Synchronisation, M3U, JSON' },
+  downloads: { icon: 'download', title: 'Téléchargements', sub: 'Fichiers audio depuis une URL directe' },
+  cloud: { icon: 'cloud', title: 'Cloud & playlists', sub: 'Synchronisation, M3U, JSON' },
   theme: { icon: 'palette', title: 'Theme Studio', sub: 'Couleurs, fonds, thèmes enregistrés' },
   mini: { icon: 'note', title: 'Mini lecteur', sub: 'Personnaliser le mini lecteur' },
   formats: { icon: 'info', title: 'Formats audio', sub: 'Ce que cet appareil sait lire' },
