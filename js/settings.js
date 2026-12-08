@@ -33,8 +33,8 @@ const DEFAULTS = {
   // Expérience visuelle
   fx: true,           // effets visuels du lecteur
   scene: 'pulse',     // pulse | fluid | particles | spectrum | immersive | off
-  fog: 60,            // intensité de la brume (0–100)
-  glow: 70,           // intensité lumineuse (0–100)
+  fog: 35,            // intensité de la brume (0–100) — v55 : 60 → 35, la pochette d'abord
+  glow: 40,           // intensité lumineuse (0–100) — v55 : 70 → 40
   density: 'medium',  // densité des particules : low | medium | high
   immersive: false,   // scène plein écran derrière tout le lecteur
   strip: 'glass',     // waveform sous le titre : glass | chrome | tubes (3D premium) | center (Spectre) | bars | off
