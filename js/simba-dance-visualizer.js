@@ -219,7 +219,7 @@ export class DanceVisualizer {
     const T = this.T, s = this.scene = new T.Scene();
     // fond de studio (dégradé), environnement de reflets (boîtes à lumière)
     const g = document.createElement('canvas'); g.width = 2; g.height = 256; const c = g.getContext('2d');
-    const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#130a2c'); gr.addColorStop(.55, '#2a1150'); gr.addColorStop(1, '#07050f'); c.fillStyle = gr; c.fillRect(0, 0, 2, 256);
+    const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0c0b14'); gr.addColorStop(.55, '#1a1626'); gr.addColorStop(1, '#060509'); // v55 : studio plus neutre, l'avatar d'abord c.fillStyle = gr; c.fillRect(0, 0, 2, 256);
     const bg = new T.CanvasTexture(g); bg.colorSpace = T.SRGBColorSpace; s.background = bg;
     s.fog = new T.Fog('#0a0616', 6, 14);
     const pm = new T.PMREMGenerator(this.renderer), env = new T.Scene();
@@ -347,8 +347,8 @@ export class DanceVisualizer {
     // studio réactif : lumières, anneau, faisceaux, particules
     const beat = Math.max(m.kick, m.live ? .25 * Math.exp(-m.beatFrac * 5) : 0);
     this.rimA.intensity = 18 + 50 * m.bass + 35 * m.kick; this.rimB.intensity = 18 + 40 * m.mid + 30 * m.snare;
-    this.ring.material.opacity = .45 + .5 * beat;
-    this.beams.forEach((b, i) => { b.rotation.z = Math.sin(t * .5 + i * 1.7) * .25; b.material.opacity = .05 + .14 * m.bass + .1 * m.kick; });
+    this.ring.material.opacity = .25 + .35 * beat;
+    this.beams.forEach((b, i) => { b.rotation.z = Math.sin(t * .5 + i * 1.7) * .25; b.material.opacity = .025 + .07 * m.bass + .05 * m.kick; });
     this.dust.rotation.y = t * .02; this.dust.position.y = (this.dust.position.y + dt * (.03 + m.energy * .25)) % .6;
     this.dust.material.size = .022 + .02 * m.hat + .015 * m.kick;
     this.renderer.render(this.scene, this.camera);

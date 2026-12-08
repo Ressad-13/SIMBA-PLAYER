@@ -58,12 +58,12 @@ export class SoundStudio {
     const mods = S.mods || {};
     const modState = (k) => (mods[k]?.on == null ? 'auto' : mods[k].on ? 'on' : 'off');
     this.root.innerHTML = `
-      <header class="bar-head"><button class="circle-btn" data-back aria-label="Retour">${I.back}</button><h1>SIMBA SOUND STUDIO</h1>
+      <header class="bar-head"><button class="circle-btn" data-back aria-label="Retour">${I.back}</button><h1>SIMBA Sound Studio</h1>
         <label class="ms-power" aria-label="Activer le moteur"><input type="checkbox" class="switch" data-mpower ${S.on ? 'checked' : ''}></label></header>
       <p class="ms-status ${cls}" data-mstatus>${esc(txt)}</p>
 
       <section class="card ms-ab">
-        <div class="ms-now"><small>EN COURS</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
+        <div class="ms-now"><small>En cours</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
         <button class="ab-btn${this.api.mastering.abOn ? ' orig' : ''}" data-ab ${S.on && effProfile() !== 'original' ? '' : 'disabled'}>
           <span class="ab-a">ORIGINAL</span><span class="ab-b">PROCESSED</span><i></i></button>
         <p class="note small">Comparaison au même loudness : l’original est ramené au niveau du son traité (mesure LUFS court terme), pour juger le traitement et non le volume.</p>
@@ -187,12 +187,12 @@ export class SoundStudio {
     const sliders = [['Graves', 0], ['Voix', 2], ['Aigus', 3]];
     const lines = this.plainSummary(t, st, orig);
     this.root.innerHTML = `
-      <header class="bar-head"><button class="circle-btn" data-back aria-label="Retour">${I.back}</button><h1>SIMBA SOUND STUDIO</h1>
+      <header class="bar-head"><button class="circle-btn" data-back aria-label="Retour">${I.back}</button><h1>SIMBA Sound Studio</h1>
         <span class="head-spacer"></span></header>
       <p class="ms-status ${cls}" data-mstatus>${esc(txt)}</p>
 
       <section class="card ms-ab easy-now">
-        <div class="ms-now"><small>EN COURS</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
+        <div class="ms-now"><small>En cours</small><strong>${esc(t?.title || 'Aucun titre')}</strong><span>${esc(t?.artist || '')}</span></div>
         <div class="ms-profiles easy-modes">
           <button class="ms-prof${auto ? ' on' : ''}" data-easy-mode="auto"><b>AUTO</b><small>Le meilleur son pour chaque morceau</small></button>
           <button class="ms-prof${orig ? ' on' : ''}" data-easy-mode="original"><b>ORIGINAL</b><small>Le son tel qu’il a été enregistré</small></button>

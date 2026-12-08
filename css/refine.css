@@ -1,0 +1,275 @@
+/* =====================================================================
+   SIMBA PLAYER — retouches de design (v55)
+   Chargé après style.css. Retire les lueurs, dégradés et cartes décoratives
+   sans toucher à la structure ni aux fonctions. Voir docs/DESIGN.md.
+   Supprimer la ligne <link href="css/refine.css"> d'index.html annule tout.
+   ===================================================================== */
+
+:root {
+  /* Surfaces : un fond, deux niveaux, un filet */
+  --bg: #06070d;
+  --s1: #0f111b;
+  --s2: #171a27;
+  --hair: rgba(255, 255, 255, .075);
+  --hair-2: rgba(255, 255, 255, .13);
+  --card: var(--s1);
+  --line: var(--hair);
+  --line-strong: var(--hair-2);
+  /* Texte : trois niveaux seulement */
+  --text: #f3f4f8;
+  --muted: #9a9db3;
+  --dim: #686b82;
+  /* Rayons */
+  --r-s: 10px;
+  --r-m: 16px;
+  --r-l: 22px;
+  /* Les lueurs disparaissent partout où elles passaient par ces variables */
+  --glow-v: transparent;
+  --glow-b: transparent;
+  --glow-c: transparent;
+  /* Accent de sélection : aplat de la couleur du thème */
+  --accent: var(--blue);
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}
+
+body { background: var(--bg); }
+.screen.push { background: var(--bg); }
+
+/* ---------- Typographie ---------- */
+.page-head h1 { font-size: 32px; font-weight: 700; letter-spacing: -.8px; }
+.sec-head { margin: 8px 0 12px; }
+.sec-head h2 { font-size: 20px; font-weight: 650; letter-spacing: -.3px; }
+.sec-head button { color: var(--muted); font-size: 14px; min-height: 44px; }
+.bar-head h1 { font-size: 17px; font-weight: 650; }
+.count-line, .muted-line, .search-hint, .st-empty { color: var(--muted); }
+
+/* ---------- Boutons d'en-tête : une seule forme ---------- */
+.square-btn, .circle-btn {
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: var(--s1);
+  color: var(--text);
+  box-shadow: none;
+}
+.circle-btn { border-radius: 50%; }
+.lib-open-btn { color: var(--text); }
+.lib-open-btn svg { filter: none; }
+
+/* ---------- Entrées Studio / Lab : une ligne de liste, pas une affiche ---------- */
+.sl-entry {
+  gap: 14px;
+  padding: 12px 14px 12px 12px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--hair);
+  background: var(--s1);
+  box-shadow: none;
+}
+.sl-entry strong { font-size: 16px; font-weight: 600; letter-spacing: -.1px; }
+.sl-entry small { font-size: 13px; color: var(--muted); }
+.sl-entry-icon {
+  width: 40px; height: 40px; border-radius: 11px; font-size: 18px;
+  background: var(--s2); color: var(--accent); box-shadow: none;
+}
+.sl-entry-icon svg { width: 21px; height: 21px; }
+.sl-entry-arrow { width: 18px; height: 18px; flex: none; color: var(--dim); font-size: 0; }
+.sl-entry:active { transform: none; background: var(--s2); }
+
+/* ---------- SIMBA MIX ---------- */
+.mix-card {
+  padding: 12px 16px 12px 12px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--hair);
+  background: var(--s1);
+  box-shadow: none;
+}
+.mix-art { width: 76px; height: 76px; border-radius: var(--r-s); box-shadow: none; }
+.mix-text strong { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
+.mix-text span { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.mix-play {
+  width: 44px; height: 44px; padding: 13px 12px 13px 14px;
+  border: 0; background: var(--text); color: var(--bg); box-shadow: none;
+}
+
+/* ---------- Pochettes en carrousel ---------- */
+.h-scroll { scroll-padding-inline: 20px; }
+.r-card img { border-radius: var(--r-s); border: 1px solid var(--hair); box-shadow: none; }
+.r-card strong { font-size: 14px; font-weight: 600; }
+.r-import .r-plus { border-radius: var(--r-s); border: 1px dashed var(--hair-2); color: var(--muted); }
+
+/* ---------- Rangées de titres ---------- */
+.t-row { border-radius: 12px; }
+.t-row.active { background: var(--s1); }
+.t-row.active .t-meta strong { color: var(--text); }
+
+/* ---------- Cartes, réglages, statistiques ---------- */
+.card, .list-card { border-radius: var(--r-m); border: 1px solid var(--hair); background: var(--s1); box-shadow: none; }
+.gear-hero { display: none; } /* illustration décorative : l'engrenage animé n'apportait aucune information */
+.set-title strong { font-weight: 600; }
+.chev { color: var(--dim); }
+.theme-thumb { border-radius: var(--r-s); border-color: var(--hair-2); }
+.theme-thumb.on { border-color: var(--text); box-shadow: none; }
+.switch:checked { background: var(--accent); box-shadow: none; }
+.seg3 { border-radius: 12px; background: var(--s1); border-color: var(--hair); }
+.seg3 button { border-radius: 9px; color: var(--muted); }
+.seg3 button.on, .seg-mini button.on { background: var(--s2); color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.st-big { font-weight: 700; letter-spacing: -1px; }
+.ring-fg { filter: none; }
+.st-img.round { box-shadow: none; }
+.recap-card { border: 1px solid var(--hair) !important; background: var(--s1) !important; box-shadow: none !important; border-radius: var(--r-m) !important; }
+.recap-card small { color: var(--muted); }
+.chip { border-color: var(--hair); background: var(--s1); color: var(--text); }
+.chip span { background: var(--s2); color: var(--accent); }
+.chip.on { background: var(--s2); border-color: var(--hair-2); box-shadow: none; }
+.chip.on span { background: var(--accent); color: #fff; box-shadow: none; }
+.cat-tile { background: var(--s1); border: 1px solid var(--hair); box-shadow: none; border-radius: var(--r-m); }
+.cat-tile svg { filter: none; }
+.version-card strong { letter-spacing: 0; }
+
+/* ---------- Barre d'onglets et mini-lecteur ---------- */
+.tabbar { background: rgba(6, 7, 13, .92); border-top: 1px solid var(--hair); }
+.tab { color: var(--dim); font-size: 10.5px; font-weight: 500; }
+.tab.active { color: var(--text); font-weight: 600; }
+.tab.active span { color: var(--text); filter: none; }
+.mini {
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  background: rgba(23, 26, 39, .96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.mini-art img { width: 46px; height: 46px; border-radius: 8px; box-shadow: none; }
+.mini-meta span { color: var(--muted); }
+.mini-progress { box-shadow: none; }
+
+/* ---------- Feuilles et menus ---------- */
+.sheet { background: var(--s1); border-color: var(--hair); box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); border-radius: var(--r-l) var(--r-l) 0 0; }
+.sheet h3 { color: var(--muted); }
+.sheet > h3 { color: var(--text); }
+.si-ic { color: var(--muted); }
+.sheet-item.on .si-text { color: var(--text); }
+.sheet-item.on .si-ic { color: var(--accent); }
+.si-check { background: var(--accent); box-shadow: none; }
+.sleep-pop { background: var(--s2); border-color: var(--hair-2); box-shadow: 0 12px 30px rgba(0, 0, 0, .6); }
+.toast { box-shadow: 0 10px 30px rgba(0, 0, 0, .5) !important; }
+.q-now { border-color: var(--hair); background: var(--s2); border-radius: 12px; }
+.q-now small { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+/* ---------- Lecteur plein écran : la pochette, et rien qui la concurrence ---------- */
+#player {
+  background:
+    radial-gradient(90% 45% at 50% 22%, color-mix(in srgb, var(--tint, var(--violet)) 30%, transparent), transparent 75%),
+    var(--bg);
+}
+.np-ring, .np-ring.front { display: none; } /* orbite néon décorative */
+.np-halo { opacity: calc((.18 + var(--energy, 0) * .35) * var(--glow-k, .7)); }
+.np-art {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 calc(22px + var(--bass, 0) * 8px) 60px -18px color-mix(in srgb, var(--tint, #000) 75%, #000), 0 2px 6px rgba(0, 0, 0, .35);
+}
+.np-art-clip { border-radius: 14px; }
+.np-art-clip::after { opacity: .5; }
+.ov-title span { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ov-title small { font-size: 11px; color: var(--dim); }
+.circle-btn.head-btn.on { color: var(--text); border-color: var(--hair-2); background: var(--s2); box-shadow: none; }
+.np-meta h2 { font-size: 24px; font-weight: 700; letter-spacing: -.5px; }
+.np-meta p { font-size: 17px; color: var(--muted); margin-top: 3px; }
+.fav-btn { color: var(--muted); }
+.fav-btn.on { color: var(--text); filter: none; }
+.seek::before { height: 3px; background: rgba(255, 255, 255, .12); }
+.seek-fill { height: 3px; box-shadow: none; }
+.seek-dot { width: 10px; height: 10px; top: 16.5px; left: calc(var(--p, 0) * 100% - 5px); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transition: transform .15s var(--ease-out); }
+.seek:active .seek-dot { transform: scale(1.5); }
+.np-times { color: var(--muted); font-size: 12px; }
+.ctl { color: var(--text); }
+.ctl.on { color: var(--accent); filter: none; }
+.play-ring {
+  width: 72px; height: 72px; padding: 23px;
+  border: 0;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+  transition: transform .12s var(--ease-out);
+}
+.play-ring:active { transform: scale(.93); }
+.act-lab { color: var(--text); }
+.act-lab small { color: var(--muted); font-size: 11px; }
+.act-lab.on > span, .act-lab.on small { color: var(--accent); filter: none; }
+.act-lab.act-eq > b { font-size: 15px; font-weight: 700; }
+.act-lab#vizModeBtn > span, #vizModeBtn { color: var(--text); filter: none; }
+.act-ring { box-shadow: none; border-color: var(--hair-2); color: var(--text); }
+.swipe-hint { background: rgba(15, 17, 27, .85); border-color: var(--hair-2); box-shadow: none; }
+.vy-rpm { text-shadow: none; }
+.mode-switch button { letter-spacing: .2px; }
+
+/* ---------- Égaliseur, Studio ---------- */
+.knob-wrap small { color: var(--muted); }
+
+/* ---------- Rétrospective ---------- */
+.rs-kicker { text-transform: none; letter-spacing: 0; font-size: 15px !important; font-weight: 600; color: var(--muted) !important; }
+.rs-logo { filter: none; }
+.rs-art { box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .8); border-radius: var(--r-m); }
+.capsule small { text-transform: none; letter-spacing: 0; color: var(--muted); }
+.ts-preview b { text-shadow: none; }
+
+/* ---------- SIMBA Lab : intitulés en casse normale ---------- */
+.sl-eyebrow, .sl-section small, .sl-feature small, .sl-dna small, .sl-visual-card small { letter-spacing: .2px; font-weight: 600; }
+.dj-now small, .ms-now small, .gq-track small { letter-spacing: .2px; }
+
+/* ---------- SIMBA Dance : commandes discrètes, l'avatar d'abord ---------- */
+#dance.dz-ov { background: #07070b; }
+.dz-title small { color: var(--muted); letter-spacing: 0; }
+.dz-cover { background: rgba(15, 17, 27, .72) !important; border: 1px solid var(--hair) !important; box-shadow: none !important; }
+.dz-panel { background: linear-gradient(180deg, transparent, rgba(6, 7, 13, .86) 32%, rgba(6, 7, 13, .96)); }
+.dz-mode button { letter-spacing: .2px; font-weight: 700; color: var(--muted); }
+.dz-mode button.on { background: var(--s2); color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.dz-style { background: var(--s1); border-color: var(--hair); }
+.dz-style small, .dz-chips button small, .dz-card small { color: var(--muted); }
+.dz-int input { accent-color: var(--text); }
+.dz-tools button small { font-weight: 500; color: var(--muted); }
+.dz-tools button.on { color: var(--text); background: var(--s2); }
+.dz-tools button.on small { color: var(--text); }
+.dz-sheet-in { background: var(--s1) !important; border-color: var(--hair) !important; }
+.dz-sheet-in h4 { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.dz-chips button { background: var(--s2); border-color: var(--hair); }
+.dz-chips button.on { background: var(--text); color: var(--bg); }
+.dz-chips button.on small { color: #4a4d60; }
+.dz-card { background: var(--s2); border-color: var(--hair); }
+.dz-card.on { border: 2px solid var(--text); box-shadow: none; }
+
+/* ---------- Mouvement : réponses aux gestes, pas de décor ---------- */
+.screen.active { animation-duration: .24s; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .screen.active, .np-art, .np-disc { animation: none !important; }
+  .np-art, .np-meta, .sheet, .screen.push { transition-duration: .01ms !important; }
+}
+
+/* ---------- Compléments (2e passe) ---------- */
+.p-tile img { border-radius: var(--r-s); box-shadow: none; border: 1px solid var(--hair); }
+.p-tile.active img { box-shadow: 0 0 0 2px var(--text); }
+.p-tile.active strong { color: var(--text); }
+.pills button { border-color: var(--hair); background: var(--s1); color: var(--muted); }
+.pills button.on { background: var(--text); color: var(--bg); border-color: transparent; box-shadow: none; }
+.recap-card > span:first-child { background: var(--s2) !important; color: var(--accent); box-shadow: none !important; }
+/* Égaliseur : la couleur montre le réglage, pas un décor */
+.band span { color: var(--muted); }
+.band-fill { width: 4px; border-radius: 2px; background: var(--accent); box-shadow: none; }
+.band-track::before { width: 4px; border-radius: 2px; background: rgba(255, 255, 255, .1); }
+.band-thumb { width: 20px; height: 20px; bottom: calc(var(--v, .5) * 100% - 10px); border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.band-val { background: var(--s2); border-color: var(--hair-2); box-shadow: none; }
+.power-btn.on { color: var(--text); border-color: var(--hair-2); background: var(--s2); box-shadow: none; }
+.k-arc { stroke: var(--accent); filter: none; }
+.k-cap { background: var(--s2); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.k-cap i { box-shadow: none; }
+/* Scène animée derrière la pochette : présente mais en retrait */
+.np-scene { opacity: .45; }
+/* Sound Studio : sélection en aplat, sans dégradé */
+.ms-now small { letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ms-prof { background: var(--s1); border-color: var(--hair); border-radius: 12px; }
+.ms-prof b { letter-spacing: .3px; }
+.ms-prof.on { background: var(--s2); border-color: var(--text); box-shadow: none; }
+.ms-prof.on small { color: var(--text); }
+.ab-btn { background: var(--s1); border-color: var(--hair); letter-spacing: .4px; }
+.ab-btn span { color: var(--muted); }
+.ab-btn i { background: var(--accent); box-shadow: none; }
+.ab-btn.orig i { background: var(--s2); box-shadow: inset 0 0 0 1px var(--hair-2); }

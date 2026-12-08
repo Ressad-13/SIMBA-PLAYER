@@ -118,7 +118,7 @@ export class ExperienceView {
     this.root.innerHTML = `
       <header class="bar-head">
         <button class="circle-btn" data-exp-back aria-label="Retour">${I.back}</button>
-        <h1>SIMBA LAB</h1>
+        <h1>SIMBA Lab</h1>
         <span class="head-spacer"></span>
       </header>
 

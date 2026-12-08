@@ -1,7 +1,7 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v54';
+const CACHE = 'simba-v55';
 const SHELL = [
-  './', 'index.html', 'manifest.webmanifest', 'css/style.css',
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'css/refine.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/waveform3d.js', 'js/simba-avatar-generator.js', 'js/simba-avatar-animation.js', 'js/simba-music-dance-engine.js', 'js/simba-dance-visualizer.js', 'js/vendor/three.module.min.js', 'js/stats.js',
   'js/settings.js', 'js/sound.js', 'js/nowplaying.js', 'js/player.js', 'js/lyrics.js', 'js/recap.js', 'js/features.js', 'js/scene.js', 'js/experience.js', 'js/icons.js', 'js/util.js',
   'js/dj.js', 'js/crossfade.js', 'js/library.js', 'js/downloads.js', 'js/voice.js', 'js/vinyl.js', 'js/tools.js', 'js/route.js', 'js/video.js', 'js/mastering.js', 'js/master-worklet.js', 'js/studio.js', 'js/genre-profiles.js', 'js/genreiq.js', 'js/genreui.js', 'js/sound-intelligence.js', 'js/covers.js', 'js/zip.js',
