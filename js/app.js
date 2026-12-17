@@ -460,7 +460,37 @@ function renderFolders() {
   set('albums', n(groupBy('album', 'Singles').length, 'album', 'albums'));
   set('genres', n(groupBy('genre', 'Non classé').length, 'genre', 'genres'));
   set('videos', n(state.tracks.filter((t) => t.kind === 'video').length, 'vidéo', 'vidéos'));
+  // Image de chaque dossier : une pochette de ta musique (différente d'un dossier à l'autre quand c'est possible)
+  const withArt = (list) => list.filter((t) => t && t.art);
+  const plTracks = playlists.flatMap((pl) => (pl.trackIds || []).map(byId));
+  const pools = {
+    playlists: withArt(plTracks),
+    artists: withArt(state.tracks.filter((t) => (t.artist || '').trim())),
+    albums: withArt(state.tracks.filter((t) => (t.album || '').trim())),
+    genres: withArt(state.tracks.filter((t) => (t.genre || '').trim())),
+    videos: withArt(state.tracks.filter((t) => t.kind === 'video')),
+  };
+  const counts = { playlists: playlists.length, artists: 1, albums: 1, genres: 1, videos: state.tracks.filter((t) => t.kind === 'video').length };
+  if (!state.tracks.length) counts.artists = counts.albums = counts.genres = 0;
+  const used = new Set();
+  for (const el of document.querySelectorAll('#libFolders [data-folder]')) {
+    const k = el.dataset.folder, pool = pools[k] || [];
+    const pick = pool.find((t) => !used.has(t.id)) || pool[0];
+    if (pick) used.add(pick.id);
+    const bg = el.querySelector('.lf-bg');
+    const url = pick ? artFor(pick.id) : '';
+    bg.style.backgroundImage = url ? `url("${url}")` : '';
+    bg.classList.toggle('none', !url);
+    el.classList.toggle('empty', !counts[k]);
+  }
+  // Tant que tu n'as rien choisi, le premier dossier non vide est ouvert en grand
+  if (!libFolderPicked) {
+    const all = [...document.querySelectorAll('#libFolders .lf')];
+    const first = all.find((x) => !x.classList.contains('empty')) || all[0];
+    all.forEach((x) => x.classList.toggle('on', x === first));
+  }
 }
+let libFolderPicked = false;
 function closeLibrary() {
   if (!libOpen) return;
   libOpen = false;
@@ -591,6 +621,12 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-lib-open]')) { libOpen ? closeLibrary() : openLibrary(); return; }
   if (e.target.closest('[data-lib-close]')) { closeLibrary(); return; }
   const folder = e.target.closest('[data-folder]');
+  // Accordéon : toucher une bande fermée l'ouvre en grand ; toucher la carte ouverte entre dans le dossier
+  if (folder?.classList.contains('lf') && !folder.classList.contains('on')) {
+    folder.parentElement.querySelectorAll('.lf').forEach((x) => x.classList.toggle('on', x === folder));
+    libFolderPicked = true;
+    return;
+  }
   if (folder) { closeLibrary(); openCollection(folder.dataset.folder, true); collFromDrawer = true; return; }
   const go = e.target.closest('[data-tab-go]');
   if (go && go.dataset.tabGo === 'library') {

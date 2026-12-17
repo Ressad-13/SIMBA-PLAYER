@@ -119,13 +119,14 @@
           <button class="square-btn" data-lib-close data-i="close" aria-label="Fermer la bibliothèque"></button>
         </span>
       </header>
-      <!-- Dossiers (déplacés depuis l'accueil) : chacun ouvre son contenu -->
-      <div class="list-card lib-folders">
-        <button class="g-row" data-folder="playlists"><span class="cat-tile lib-fold-tile" data-i="nPlaylists"></span><span class="g-text"><strong>Playlists</strong><small data-fcount="playlists"></small></span><span data-i="chevron"></span></button>
-        <button class="g-row" data-folder="artists"><span class="cat-tile lib-fold-tile" data-i="nArtists"></span><span class="g-text"><strong>Artistes</strong><small data-fcount="artists"></small></span><span data-i="chevron"></span></button>
-        <button class="g-row" data-folder="albums"><span class="cat-tile lib-fold-tile" data-i="nAlbums"></span><span class="g-text"><strong>Albums</strong><small data-fcount="albums"></small></span><span data-i="chevron"></span></button>
-        <button class="g-row" data-folder="genres"><span class="cat-tile lib-fold-tile" data-i="nGenres"></span><span class="g-text"><strong>Genres</strong><small data-fcount="genres"></small></span><span data-i="chevron"></span></button>
-        <button class="g-row" data-folder="videos"><span class="cat-tile lib-fold-tile" data-i="nVideos"></span><span class="g-text"><strong>Vidéos</strong><small data-fcount="videos"></small></span><span data-i="chevron"></span></button>
+      <!-- Dossiers en accordéon (v59) : un seul ouvert en grand (image = une pochette de ta musique) ;
+           toucher une bande l'ouvre, toucher la carte ouverte entre dans le dossier -->
+      <div class="lib-folders lib-acc" id="libFolders">
+        <button class="lf on" data-folder="playlists" aria-label="Playlists"><span class="lf-bg" aria-hidden="true"></span><span class="lf-shade" aria-hidden="true"></span><span class="lf-name" aria-hidden="true">Playlists</span><span class="lf-txt"><span class="lf-badge" data-fcount="playlists"></span><strong>Playlists</strong><span class="lf-open">OUVRIR ↗</span></span></button>
+        <button class="lf" data-folder="artists" aria-label="Artistes"><span class="lf-bg" aria-hidden="true"></span><span class="lf-shade" aria-hidden="true"></span><span class="lf-name" aria-hidden="true">Artistes</span><span class="lf-txt"><span class="lf-badge" data-fcount="artists"></span><strong>Artistes</strong><span class="lf-open">OUVRIR ↗</span></span></button>
+        <button class="lf" data-folder="albums" aria-label="Albums"><span class="lf-bg" aria-hidden="true"></span><span class="lf-shade" aria-hidden="true"></span><span class="lf-name" aria-hidden="true">Albums</span><span class="lf-txt"><span class="lf-badge" data-fcount="albums"></span><strong>Albums</strong><span class="lf-open">OUVRIR ↗</span></span></button>
+        <button class="lf" data-folder="genres" aria-label="Genres"><span class="lf-bg" aria-hidden="true"></span><span class="lf-shade" aria-hidden="true"></span><span class="lf-name" aria-hidden="true">Genres</span><span class="lf-txt"><span class="lf-badge" data-fcount="genres"></span><strong>Genres</strong><span class="lf-open">OUVRIR ↗</span></span></button>
+        <button class="lf" data-folder="videos" aria-label="Vidéos"><span class="lf-bg" aria-hidden="true"></span><span class="lf-shade" aria-hidden="true"></span><span class="lf-name" aria-hidden="true">Vidéos</span><span class="lf-txt"><span class="lf-badge" data-fcount="videos"></span><strong>Vidéos</strong><span class="lf-open">OUVRIR ↗</span></span></button>
       </div>
       <h3 class="sub-title lib-tracks-title">Mes titres</h3>
       <div class="pills" id="sortPills">
