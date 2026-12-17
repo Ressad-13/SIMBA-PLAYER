@@ -12,7 +12,7 @@ export const visualContext = () => ctxRef;
 /* Aurore : couleurs SIMBA (rose, violet, bleu, cyan, vert, doré) et mouvement de chaque ruban.
    band : 0 graves, 1 médiums, 2 aigus ; side : ruban plutôt au-dessus (1) ou en dessous (−1) de la ligne. */
 const AURORA_COLORS = ['#ff3d9a', '#8b5cf6', '#3b82f6', '#22d3ee', '#34d399', '#f5b041'];
-const AURORA_LAYERS = [0, 1, 2, 3, 4, 5].map((i) => ({ k: 1 + ((i * 7) % 5) * 0.18, sp: 0.6 + i * 0.17, off: i * 1.7, side: i % 2 ? 1 : -1, band: i % 3 }));
+const AURORA_LAYERS = [0, 1, 2, 3, 4, 5].map((i) => ({ k: 1 + ((i * 7) % 5) * 0.18, sp: 0.6 + i * 0.17, off: i * 1.7, side: i % 2 ? 1 : -1, zone: [0, 3, 1, 4, 2, 5][i] }));
 
 export const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -73,15 +73,48 @@ export class Visualizer {
   drawAurora(g, W, H, dt, fx) {
     const a = this.aur;
     a.t += dt;
-    const t = a.t;
-    const cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-    const tgt = fx.live
-      ? [cl((fx.bass - 0.22) / 0.55 + fx.beatPulse * 0.35), cl((fx.mid - 0.12) / 0.45), cl(fx.treble / 0.3)]
-      : [0, 0, 0];
-    for (let i = 0; i < 3; i++) {
-      const k = 1 - Math.exp(-dt * (tgt[i] > a.e[i] ? 22 : 5));
-      a.e[i] += (tgt[i] - a.e[i]) * k;
+    // Chaque ruban suit sa propre zone de fréquences (6 zones, des sub-basses aux aigus).
+    // Contraste automatique : on compare le niveau instantané à la moyenne des dernières secondes du morceau,
+    // donc un morceau fort et compressé (graves presque constants) bouge autant qu'un morceau calme.
+    const sp = this.aurSpec || (this.aurSpec = new Float32Array(6));
+    if (fx.live) fx.spectrum(6, sp, 30, 14000); else sp.fill(0);
+    // Graves : lus directement dans la forme d'onde (sans le lissage de l'analyse de fréquences, qui retarde
+    // la grosse caisse) : filtre passe-bas puis niveau des 12 dernières millisecondes.
+    if (fx.live && fx.time) {
+      const tm = fx.time, n = tm.length, k = 0.022;
+      let y = 0, e = 0;
+      for (let i = n - 1536; i < n; i++) {
+        y += ((tm[i] - 128) / 128 - y) * k;
+        if (i >= n - 512) e += y * y;
+      }
+      sp[0] = Math.min(1, Math.sqrt(e / 512) * 6);
     }
+    if (!a.f) { a.f = new Float32Array(6); a.s = new Float32Array(6); a.d = new Float32Array(6).fill(0.03); a.top = new Float32Array(6).fill(0.2); a.lvl = new Float32Array(6); a.e = [0, 0, 0]; }
+    const atk = 1 - Math.exp(-dt * 35), rel = 1 - Math.exp(-dt * 10), slow = 1 - Math.exp(-dt / 1.2), dev = 1 - Math.exp(-dt / 2);
+    const cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    let sum = 0;
+    for (let i = 0; i < 6; i++) {
+      const v = sp[i];
+      a.f[i] += (v - a.f[i]) * (v > a.f[i] ? atk : rel);      // niveau instantané (attaque rapide)
+      a.s[i] += (a.f[i] - a.s[i]) * slow;                      // niveau habituel du morceau (~1 s)
+      a.d[i] += (Math.abs(a.f[i] - a.s[i]) - a.d[i]) * dev;    // ampleur habituelle des variations
+      a.top[i] = Math.max(a.f[i], a.top[i] - dt * 0.02);       // plus fort niveau récent (volume général)
+      let lv = 0;
+      if (fx.live) {
+        // Au-dessus de l'habituel (coup, attaque, refrain) → grand ; en dessous (creux) → petit.
+        const rel = cl(0.42 + 0.58 * (a.f[i] - a.s[i]) / (2.2 * Math.max(0.012, a.d[i])));
+        const abs = cl(a.f[i] / Math.max(0.1, a.top[i]));      // passage calme du morceau → rubans plus petits
+        lv = rel * (0.35 + 0.65 * abs * abs);
+        if (i < 2) lv = cl(lv + fx.beatPulse * 0.4);          // grosse caisse : les rubans graves bondissent
+      }
+      a.lvl[i] += (lv - a.lvl[i]) * (lv > a.lvl[i] ? atk : 1 - Math.exp(-dt * 7));
+      sum += a.lvl[i];
+    }
+    a.e[0] = (a.lvl[0] + a.lvl[1]) / 2; a.e[1] = (a.lvl[2] + a.lvl[3]) / 2; a.e[2] = (a.lvl[4] + a.lvl[5]) / 2;
+    // Le mouvement des vagues accélère avec l'énergie, et ralentit presque à l'arrêt quand la musique se calme
+    a.ph = (a.ph || 0) + dt * (0.25 + 1.6 * (sum / 6));
+    const t = a.ph;
+    this.c.aurora = a; // lecture par les tests (niveaux de chaque ruban)
     const e = a.e, cy = H / 2, A = H * 0.36; // marge : la lueur ne touche jamais le haut ni le bas
     const pal = AURORA_COLORS;
     g.globalCompositeOperation = 'lighter';
@@ -92,7 +125,7 @@ export class Visualizer {
     const N = this.lowPower ? 40 : 72;
     for (let i = 0; i < 6; i++) {
       const L = AURORA_LAYERS[i];
-      const amp = A * (0.03 + 0.97 * e[L.band]) * (0.7 + 0.3 * Math.sin(t * L.sp + L.off));
+      const amp = A * (0.03 + 0.97 * Math.pow(a.lvl[L.zone], 0.7));
       if (amp < H * 0.012) continue;
       const sh = Math.sin(t * L.sp * 0.6 + L.off) * 0.28, up = L.side > 0 ? 1 : 0.38, dn = L.side > 0 ? 0.38 : 1;
       const xs = this.aurX || (this.aurX = new Float32Array(N + 1)), y1 = this.aurY1 || (this.aurY1 = new Float32Array(N + 1)), y2 = this.aurY2 || (this.aurY2 = new Float32Array(N + 1));
