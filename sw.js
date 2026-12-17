@@ -1,5 +1,5 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v62';
+const CACHE = 'simba-v63';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'css/refine.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/waveform3d.js', 'js/simba-avatar-generator.js', 'js/simba-avatar-animation.js', 'js/simba-music-dance-engine.js', 'js/simba-dance-visualizer.js', 'js/vendor/three.module.min.js', 'js/stats.js',
@@ -43,15 +43,28 @@ self.addEventListener('activate', (e) => {
 });
 
 // Réseau d'abord (toujours la dernière version, revalidée auprès du serveur), cache en secours hors ligne.
+// Réseau d'abord (pour avoir toujours la dernière version), mais jamais plus de 3 s d'attente :
+// sans connexion qui répond (mode avion, Wi-Fi sans internet, réseau très faible), l'app démarre depuis le cache.
+// Avant, un réseau « présent mais qui ne répond pas » faisait attendre la page sans fin : écran bloqué au lancement.
+const NET_WAIT = 3000;
+// Dès qu'une réponse n'arrive pas à temps, les fichiers suivants sont servis tout de suite depuis l'appareil
+// pendant 30 s (sinon chaque fichier de l'app attendrait 3 s, l'un après l'autre).
+let slowUntil = 0;
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true })),
-  );
+  const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); }
+    return res;
+  });
+  e.waitUntil(net.catch(() => {})); // la mise à jour du cache continue en arrière-plan, même après la réponse
+  e.respondWith((async () => {
+    const cached = await caches.match(e.request, { ignoreSearch: true });
+    if (cached && Date.now() < slowUntil) return cached;
+    try {
+      const fast = await Promise.race([net, new Promise((r) => setTimeout(() => r(null), NET_WAIT))]);
+      if (fast) { slowUntil = 0; return fast; }
+      slowUntil = Date.now() + 30000;
+    } catch { slowUntil = Date.now() + 30000; /* pas de réseau : on passe au cache */ }
+    return cached || net; // rien en cache : on attend quand même le réseau
+  })());
 });
