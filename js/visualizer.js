@@ -82,7 +82,7 @@ export class Visualizer {
       const k = 1 - Math.exp(-dt * (tgt[i] > a.e[i] ? 22 : 5));
       a.e[i] += (tgt[i] - a.e[i]) * k;
     }
-    const e = a.e, cy = H / 2, A = H * 0.42;
+    const e = a.e, cy = H / 2, A = H * 0.36; // marge : la lueur ne touche jamais le haut ni le bas
     const pal = AURORA_COLORS;
     g.globalCompositeOperation = 'lighter';
     // Ligne de repos, toujours visible
@@ -92,7 +92,7 @@ export class Visualizer {
     const N = this.lowPower ? 40 : 72;
     for (let i = 0; i < 6; i++) {
       const L = AURORA_LAYERS[i];
-      const amp = A * (0.06 + 0.94 * e[L.band]) * (0.7 + 0.3 * Math.sin(t * L.sp + L.off));
+      const amp = A * (0.03 + 0.97 * e[L.band]) * (0.7 + 0.3 * Math.sin(t * L.sp + L.off));
       if (amp < H * 0.012) continue;
       const sh = Math.sin(t * L.sp * 0.6 + L.off) * 0.28, up = L.side > 0 ? 1 : 0.38, dn = L.side > 0 ? 0.38 : 1;
       const xs = this.aurX || (this.aurX = new Float32Array(N + 1)), y1 = this.aurY1 || (this.aurY1 = new Float32Array(N + 1)), y2 = this.aurY2 || (this.aurY2 = new Float32Array(N + 1));
@@ -115,10 +115,13 @@ export class Visualizer {
       g.shadowBlur = 0;
     }
     // Cœur blanc, plus vif sur les graves
-    const r = Math.max(1, W * 0.2 * (0.3 + e[0]));
-    const cg = g.createRadialGradient(W / 2, cy, 0, W / 2, cy, r);
+    // Halo aplati (ellipse) qui s'éteint bien avant les bords de la bande : aucun fond, aucune bande visible
+    const r = Math.max(1, W * 0.16 * (0.3 + e[0])), sy = Math.min(1, (H * 0.3) / r);
+    const cg = g.createRadialGradient(0, 0, 0, 0, 0, r);
     cg.addColorStop(0, `rgba(255,255,255,${(0.1 + 0.3 * e[0]).toFixed(3)})`); cg.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = cg; g.fillRect(W / 2 - r, cy - r, r * 2, r * 2);
+    g.save(); g.translate(W / 2, cy); g.scale(1, sy);
+    g.fillStyle = cg; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    g.restore();
     g.globalCompositeOperation = 'source-over';
   }
 
