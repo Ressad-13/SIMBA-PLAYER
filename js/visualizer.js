@@ -1,12 +1,18 @@
 // Visualiseurs « bande » (sous le titre, Sound Intelligence).
 // Ils lisent la couche commune AudioFeatures et tournent sur la boucle partagée (features.js).
 //   - style 'spectrum' (ou 'center') : Spectrum Pro — courbe lissée en miroir, couches, lueur, pics ;
-//   - style 'bars' : capsules lumineuses (écran Sound Intelligence).
+//   - style 'bars' : capsules lumineuses (écran Sound Intelligence) ;
+//   - style 'aurora' : Aurore — rubans de couleur qui ondulent, se croisent et blanchissent là où ils se superposent.
 // Sans analyse disponible, l'affichage reste au repos (ligne calme) : aucune fausse réaction.
 
 const ctxRef = { features: null, loop: null };
 export function setVisualContext(features, loop) { ctxRef.features = features; ctxRef.loop = loop; }
 export const visualContext = () => ctxRef;
+
+/* Aurore : couleurs SIMBA (rose, violet, bleu, cyan, vert, doré) et mouvement de chaque ruban.
+   band : 0 graves, 1 médiums, 2 aigus ; side : ruban plutôt au-dessus (1) ou en dessous (−1) de la ligne. */
+const AURORA_COLORS = ['#ff3d9a', '#8b5cf6', '#3b82f6', '#22d3ee', '#34d399', '#f5b041'];
+const AURORA_LAYERS = [0, 1, 2, 3, 4, 5].map((i) => ({ k: 1 + ((i * 7) % 5) * 0.18, sp: 0.6 + i * 0.17, off: i * 1.7, side: i % 2 ? 1 : -1, band: i % 3 }));
 
 export const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -26,7 +32,8 @@ export class Visualizer {
   constructor(canvas, opts = {}) {
     this.c = canvas;
     this.g = canvas.getContext('2d');
-    this.style = opts.style === 'bars' ? 'bars' : 'spectrum';
+    this.style = opts.style === 'bars' || opts.style === 'aurora' ? opts.style : 'spectrum';
+    this.aur = { t: 0, e: [0, 0, 0] };
     this.n = opts.bars || (this.style === 'bars' ? 30 : 64);
     this.levels = new Float32Array(this.n);
     this.peaks = new Float32Array(this.n);
@@ -45,6 +52,7 @@ export class Visualizer {
     const { w, h, dpr } = fitCanvas(this.c, this.lowPower ? 1.5 : 2);
     const g = this.g;
     g.clearRect(0, 0, w, h);
+    if (this.style === 'aurora') { this.drawAurora(g, w, h, dt, fx); return; }
     const n = this.n;
     if (fx.live) fx.spectrum(n, this.spec); else this.spec.fill(0);
     const up = 1 - Math.exp(-dt * 30), down = 1 - Math.exp(-dt * 5);
@@ -56,6 +64,62 @@ export class Visualizer {
     const v = css('--violet', '#8a3dff'), b = css('--blue', '#3b6dff'), c = css('--cyan', '#3cc8ff');
     if (this.style === 'bars') this.drawBars(g, w, h, dpr, v, b, c);
     else this.drawSpectrum(g, w, h, dpr, v, b, c, fx);
+  }
+
+  /**
+   * Aurore : six rubans de couleur (graves, médiums, aigus), additionnés (« lighter ») : blancs là où ils se croisent.
+   * Musique arrêtée ou analyse indisponible : les rubans retombent en une fine ligne lumineuse (aucune fausse réaction).
+   */
+  drawAurora(g, W, H, dt, fx) {
+    const a = this.aur;
+    a.t += dt;
+    const t = a.t;
+    const cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    const tgt = fx.live
+      ? [cl((fx.bass - 0.22) / 0.55 + fx.beatPulse * 0.35), cl((fx.mid - 0.12) / 0.45), cl(fx.treble / 0.3)]
+      : [0, 0, 0];
+    for (let i = 0; i < 3; i++) {
+      const k = 1 - Math.exp(-dt * (tgt[i] > a.e[i] ? 22 : 5));
+      a.e[i] += (tgt[i] - a.e[i]) * k;
+    }
+    const e = a.e, cy = H / 2, A = H * 0.42;
+    const pal = AURORA_COLORS;
+    g.globalCompositeOperation = 'lighter';
+    // Ligne de repos, toujours visible
+    const lg = g.createLinearGradient(0, 0, W, 0);
+    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,.35)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg; g.fillRect(0, cy - H * 0.01, W, H * 0.02 + 1);
+    const N = this.lowPower ? 40 : 72;
+    for (let i = 0; i < 6; i++) {
+      const L = AURORA_LAYERS[i];
+      const amp = A * (0.06 + 0.94 * e[L.band]) * (0.7 + 0.3 * Math.sin(t * L.sp + L.off));
+      if (amp < H * 0.012) continue;
+      const sh = Math.sin(t * L.sp * 0.6 + L.off) * 0.28, up = L.side > 0 ? 1 : 0.38, dn = L.side > 0 ? 0.38 : 1;
+      const xs = this.aurX || (this.aurX = new Float32Array(N + 1)), y1 = this.aurY1 || (this.aurY1 = new Float32Array(N + 1)), y2 = this.aurY2 || (this.aurY2 = new Float32Array(N + 1));
+      for (let j = 0; j <= N; j++) {
+        const x = -1 + 2 * j / N, xx = (x - sh) * 1.25, q = 1 - xx * xx;
+        const env = q > 0 ? Math.pow(q, 2.4) : 0;
+        const wv = 0.6 + 0.4 * Math.sin(L.k * xx * Math.PI + t * L.sp * 1.3 + L.off);
+        xs[j] = (x + 1) / 2 * W; y1[j] = cy - amp * env * wv * up; y2[j] = cy + amp * env * wv * dn;
+      }
+      g.beginPath();
+      g.moveTo(xs[0], y1[0]);
+      for (let j = 1; j <= N; j++) g.lineTo(xs[j], y1[j]);
+      for (let j = N; j >= 0; j--) g.lineTo(xs[j], y2[j]);
+      g.closePath();
+      const c = pal[i], gr = g.createLinearGradient(0, cy - amp * up, 0, cy + amp * dn);
+      gr.addColorStop(0, c + 'ee'); gr.addColorStop(0.25, c + '70'); gr.addColorStop(0.5, c + '1c'); gr.addColorStop(0.75, c + '70'); gr.addColorStop(1, c + 'ee');
+      g.fillStyle = gr;
+      if (!this.lowPower) { g.shadowColor = c; g.shadowBlur = H * 0.1; }
+      g.fill();
+      g.shadowBlur = 0;
+    }
+    // Cœur blanc, plus vif sur les graves
+    const r = Math.max(1, W * 0.2 * (0.3 + e[0]));
+    const cg = g.createRadialGradient(W / 2, cy, 0, W / 2, cy, r);
+    cg.addColorStop(0, `rgba(255,255,255,${(0.1 + 0.3 * e[0]).toFixed(3)})`); cg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = cg; g.fillRect(W / 2 - r, cy - r, r * 2, r * 2);
+    g.globalCompositeOperation = 'source-over';
   }
 
   /** Spectrum Pro : courbe en miroir (graves au centre), trois couches et lueur. */

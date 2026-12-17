@@ -8,6 +8,7 @@ import { visualContext } from './visualizer.js';
 
 /** Bandes disponibles (ordre du menu) : 3D premium, puis les anciennes bandes 2D. */
 export const STRIP_MODES = {
+  aurora: 'Aurore',
   glass: 'Verre lumineux',
   chrome: 'Chrome poli',
   tubes: 'Tubes de lumière',

@@ -1836,7 +1836,7 @@ function makeStripViz() {
     }
   }
   cv3.hidden = true; cv.classList.remove('is3d');
-  const v = new Visualizer(cv, { style: vizMode === 'bars' ? 'bars' : 'spectrum', bars: vizMode === 'bars' ? 40 : 64 });
+  const v = new Visualizer(cv, { style: vizMode === 'bars' || vizMode === 'aurora' ? vizMode : 'spectrum', bars: vizMode === 'bars' ? 40 : 64 });
   v.lowPower = prefs.performance;
   cv.classList.toggle('off', vizMode === 'off');
   return v;
@@ -1859,7 +1859,7 @@ function stripPopover(anchor) {
   if (stripPop) { closeStripPopover(); return; }
   const pop = document.createElement('div');
   pop.className = 'sleep-pop strip-pop'; pop.setAttribute('role', 'menu');
-  pop.innerHTML = `<b>Waveform</b>${Object.entries(STRIP_MODES).map(([k, l]) => `<button role="menuitem" data-strip-pick="${k}" class="${k === vizMode ? 'on' : ''}">${l}${is3dStrip(k) ? '<small>3D</small>' : ''}</button>`).join('')}`;
+  pop.innerHTML = `<b>Waveform</b>${Object.entries(STRIP_MODES).map(([k, l]) => `<button role="menuitem" data-strip-pick="${k}" class="${k === vizMode ? 'on' : ''}">${l}${is3dStrip(k) ? '<small>3D</small>' : k === 'aurora' ? '<small>NOUVEAU</small>' : ''}</button>`).join('')}`;
   document.body.appendChild(pop);
   const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
   pop.style.top = `${r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(8, r.top - 8 - h)}px`;
