@@ -1332,14 +1332,28 @@ function next(auto = false) {
   play(id);
 }
 
-function previous() {
-  if (audio.currentTime > 3 || !state.queue.length) { audio.currentTime = 0; return; }
+/** force : aller au titre précédent même après 3 s (glissement de la pochette vers la pochette précédente). */
+function previous(force = false) {
+  if ((!force && audio.currentTime > 3) || !state.queue.length) { audio.currentTime = 0; return; }
   if (state.shuffle && state.history.length) { load(state.history.pop()); play(); return; }
   const q = state.queue.filter(byId);
   const i = q.indexOf(state.currentId);
   const id = q[(i - 1 + q.length) % q.length];
   if (state.currentId) state.history.push(state.currentId);
   load(id); play();
+}
+
+/** Pochettes des titres précédent / suivant pour le cover flow du lecteur (mêmes règles que previous() / next()). */
+function coverNeighbors() {
+  const q = state.queue.filter(byId);
+  if (!state.currentId || q.length < 2) return { prev: null, next: null };
+  let n = null;
+  try { n = state.shuffle ? plannedNext() : nextId(false); } catch { n = null; }
+  let p;
+  if (state.shuffle && state.history.length) p = state.history[state.history.length - 1];
+  else { const i = q.indexOf(state.currentId); p = q[(i - 1 + q.length) % q.length]; }
+  const url = (id) => (id && id !== state.currentId && byId(id) ? artFor(id) : null);
+  return { prev: url(p), next: url(n) };
 }
 
 /* ======================= Bibliothèque ======================= */
@@ -1596,6 +1610,7 @@ function renderPlayer() {
   if (t?.kind === 'video') $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', `${t.width ? ` · ${resLabel(t.width, t.height)}` : ''} · ${prefs.videoMode === 'audio' ? 'Audio only' : 'Vidéo'}`);
   if (t?.bpm) $('formatBadge').querySelector('span')?.insertAdjacentText('beforeend', ` · ${t.bpm} BPM`);
   np.tint(t ? artFor(t.id) : 'assets/cover-moon.jpg');
+  np.cfRefresh?.();
   if (vinylOn) vinyl.setArt(newArt);
   renderLyrics();
   renderModes();
@@ -1715,6 +1730,7 @@ function renderPlayState() {
 }
 
 function renderModes() {
+  try { if (overlayStack.includes('player')) np.cfRefresh(); } catch { /* lecteur pas encore prêt */ } // aléatoire / file changés : pochettes des côtés à jour
   $('shuffleBtn').classList.toggle('on', state.shuffle);
   const r = $('repeatBtn');
   r.classList.toggle('on', state.repeat !== 'off');
@@ -2036,6 +2052,7 @@ const np = new NowPlaying({
   audio, engine,
   root: $('player'), art: $('npArtWrap'), stage,
   next: () => next(), previous,
+  neighbors: coverNeighbors,
   close: closeOverlay, sheet: openSheet, toast,
   hasTrack: () => !!state.currentId,
   trackMenu: () => state.currentId && trackMenu(state.currentId),
