@@ -117,7 +117,8 @@ self.onmessage = async ({ data: m }) => {
     }
     for (let i = 0; i < n; i++) { const w = wsum[i] > 1e-8 ? wsum[i] : 1; out[0][i] /= w; out[1][i] /= w; vocal[i] /= w; }
     const pitch = yinTrack(vocal);
-    self.postMessage({ type: 'done', instru: out, pitch: pitch.f0, hop: pitch.hop, seconds: (performance.now() - t0) / 1000 }, [out[0].buffer, out[1].buffer, pitch.f0.buffer]);
+    // La voix séparée (mono) part aussi : curseur « voix originale » et reconnaissance des paroles sans l'instru
+    self.postMessage({ type: 'done', instru: out, vocal, pitch: pitch.f0, hop: pitch.hop, seconds: (performance.now() - t0) / 1000 }, [out[0].buffer, out[1].buffer, vocal.buffer, pitch.f0.buffer]);
   } catch (e) {
     self.postMessage({ type: 'error', text: String(e?.message || e) });
   }
