@@ -10,7 +10,7 @@ import { prefs, applyPrefs, SettingsView, THEMES } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
 import { parseLyrics, lineAt, matchLyricsFile } from './lyrics.js';
-import { LyricsTranscriber, TX_MODELS, segmentsToLrc } from './transcribe.js';
+import { LyricsTranscriber, TX_MODELS, segmentsToLrc, heavyCrashed, crashedBefore, IS_IOS as TX_IOS } from './transcribe.js';
 import { openRecap } from './recap.js';
 import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
@@ -1699,6 +1699,19 @@ const tx = new LyricsTranscriber({
   },
 });
 audio.addEventListener('seeked', () => tx.seek());
+{
+  const crashed = heavyCrashed();
+  if (crashed) {
+    if (crashed === 'tx-precise') prefs.txModel = 'fast';
+    try { localStorage.setItem('simba:prefs', JSON.stringify(prefs)); } catch { /* stockage indisponible */ }
+    const msg = {
+      'tx-precise': 'L’iPhone a manqué de mémoire avec le modèle de paroles Précis : SIMBA utilise désormais le modèle Rapide.',
+      'tx-fast': 'L’iPhone a manqué de mémoire pendant la reconnaissance des paroles. Ferme les autres apps puis réessaie.',
+      separate: 'L’iPhone a manqué de mémoire pendant le retrait de la voix : le karaoké effacera la voix en direct.',
+    }[crashed];
+    if (msg) setTimeout(() => toast(msg), 2500);
+  }
+}
 const langName = (c) => { try { return new Intl.DisplayNames(['fr'], { type: 'language' }).of(c); } catch { return c; } };
 /** Bandeau d'état de la reconnaissance (au-dessus des paroles). */
 function txBanner(t) {
@@ -1715,7 +1728,7 @@ function txBanner(t) {
     model: j?.dl ? `Chargement du modèle : ${Math.round(j.dl.loaded / 1e6)} / ${Math.round(j.dl.total / 1e6)} Mo (téléchargé une seule fois)` : 'Chargement du modèle…',
     decode: 'Lecture du fichier…',
     detect: 'Reconnaissance de la langue…',
-    listen: `Écoute en cours${lang} · ${pct} % du titre`,
+    listen: `Écoute en cours${lang} · ${pct} % du titre${j?.downgraded ? ' · modèle Rapide' : ''}`,
     done: `Paroles reconnues par SIMBA${lang} · peuvent contenir des erreurs`,
     stopped: `Reconnaissance en pause${lang} · ${pct} % du titre`,
     error: `La reconnaissance a échoué : ${esc(j?.error || '')}`,
@@ -1753,7 +1766,7 @@ function renderLyrics() {
         <h3>Pas de paroles pour ce titre</h3>
         ${t ? `<button class="glow-btn ly-tx-go" data-ly-tx>Reconnaître les paroles</button>
         <div class="ly-tx-models" role="radiogroup" aria-label="Modèle de reconnaissance">${Object.entries(TX_MODELS).map(([k, v]) => `<button role="radio" aria-checked="${k === prefs.txModel}" class="${(TX_MODELS[prefs.txModel] ? k === prefs.txModel : k === 'precise') ? 'on' : ''}" data-ly-txm="${k}">${v.label}<small>${v.size} Mo</small></button>`).join('')}</div>
-        <p class="ly-tx-sub">Le lecteur écoute le morceau et écrit les paroles pendant la lecture, dans toutes les langues. Tout se fait sur ton iPhone ; le modèle se télécharge une fois.</p>
+        <p class="ly-tx-sub">Le lecteur écoute le morceau et écrit les paroles pendant la lecture, dans toutes les langues. Tout se fait sur ton iPhone ; le modèle se télécharge une fois.${crashedBefore('tx-precise') ? ' Le modèle Précis est trop lourd pour cet iPhone : SIMBA utilise le Rapide.' : TX_IOS ? ' Le Précis est plus juste, mais il peut faire fermer l’app sur certains iPhone (mémoire).' : ''}</p>
         <button class="ly-tx-link" data-ly-edit>ou ajouter des paroles toi-même</button>` : ''}
       </div>`;
 

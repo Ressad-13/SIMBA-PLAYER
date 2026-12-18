@@ -10,7 +10,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '67 · SIMBA Karaoké'; // à faire évoluer avec le cache du service worker
+export const BUILD = '68 · paroles et karaoké : mémoire de l’iPhone ménagée'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -70,6 +70,8 @@ export const prefs = (() => {
     for (const k of NESTED) out[k] = { ...base[k], ...(st[k] || {}) };
     // v50 : la waveform 3D devient la bande par défaut (une seule fois ; un choix « Barres » ou « Masquée » est gardé)
     if (!st.stripV50) { if (!st.strip || st.strip === 'center') out.strip = 'glass'; out.stripV50 = true; }
+    // v68 : sur iPhone, le modèle de paroles Précis (249 Mo) peut faire fermer l'app (mémoire) : Rapide par défaut
+    if (!st.txIosV68) { if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) out.txModel = 'fast'; out.txIosV68 = true; }
     return out;
   } catch { return base; }
 })();

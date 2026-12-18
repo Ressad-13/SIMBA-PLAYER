@@ -5,7 +5,7 @@
 // - Note de justesse : hauteur de ta voix comparée à celle de la voix séparée du titre.
 // Rien ne quitte l'appareil : seuls les modèles sont téléchargés, une fois.
 
-import { decodeFile } from './transcribe.js';
+import { decodeFile, heavyStart, heavyEnd, crashedBefore } from './transcribe.js';
 
 const STORE = 'simba:karaoke';
 const CACHE = 'simba-karaoke';
@@ -230,9 +230,20 @@ export class KaraokeView {
 
   async separate(t, p) {
     const sr = 44100;
+    if (crashedBefore('separate')) throw new Error('trop lourd pour cet appareil');
+    this.api.tx.release?.(); // jamais deux modèles en mémoire en même temps
+    heavyStart('separate');
+    try { return await this.separateRun(t, p, sr); } finally {
+      heavyEnd('separate');
+      if (this.worker) { this.worker.terminate(); this.worker = null; } // modèle libéré dès la fin
+    }
+  }
+
+  async separateRun(t, p, sr) {
     p.step = 'decode'; this.updatePrep();
-    const buf = await decodeFile(t.blob, t.name, sr, 2);
+    let buf = await decodeFile(t.blob, t.name, sr, 2);
     const pcm = [buf.getChannelData(0).slice(), buf.getChannelData(1).slice()];
+    buf = null; // la copie part au thread de séparation ; l'original peut être libéré
     if (!this.worker) this.worker = new Worker(new URL('./separate-worker.js', import.meta.url), { type: 'module' });
     const res = await new Promise((ok, ko) => {
       this.worker.onmessage = ({ data: m }) => {
