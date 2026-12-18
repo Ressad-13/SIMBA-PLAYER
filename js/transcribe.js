@@ -104,6 +104,27 @@ async function toPcm16k(blob, name = '') {
   return pcm;
 }
 
+/* ---------- Garde mémoire (iPhone) ----------
+   Safari ferme l'app quand un gros modèle dépasse la mémoire permise : la page repart de zéro, sans erreur.
+   On note « travail lourd en cours » avant de charger un modèle et on l'efface à la fin ; si la note est
+   encore là au démarrage suivant, c'est que l'app a été fermée pendant ce travail. */
+const HEAVY = 'simba:heavy';
+export const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export function heavyStart(kind) { try { localStorage.setItem(HEAVY, JSON.stringify({ kind, at: Date.now() })); } catch { /* stockage indisponible */ } }
+export function heavyEnd(kind) { try { const h = JSON.parse(localStorage.getItem(HEAVY)); if (!h || h.kind === kind) localStorage.removeItem(HEAVY); } catch { /* idem */ } }
+/** Au démarrage : le travail lourd interrompu par une fermeture de l'app (moins de 20 min), ou null. */
+export function heavyCrashed() {
+  try {
+    const h = JSON.parse(localStorage.getItem(HEAVY));
+    localStorage.removeItem(HEAVY);
+    if (!h || Date.now() - h.at > 20 * 60e3) return null;
+    const c = JSON.parse(localStorage.getItem('simba:crashed') || '{}'); c[h.kind] = Date.now();
+    localStorage.setItem('simba:crashed', JSON.stringify(c));
+    return h.kind;
+  } catch { return null; }
+}
+export const crashedBefore = (kind) => { try { return !!JSON.parse(localStorage.getItem('simba:crashed') || '{}')[kind]; } catch { return false; } };
+
 /* ---------- Pilote ---------- */
 
 export class LyricsTranscriber {
@@ -139,7 +160,10 @@ export class LyricsTranscriber {
     this.changed();
     try {
       this.ensureWorker();
+      // Le modèle Précis a déjà fait fermer l'app sur cet appareil : on prend le Rapide
+      if (model === 'precise' && crashedBefore('tx-precise')) { model = 'fast'; job.model = 'fast'; job.downgraded = true; }
       job.status = 'model'; this.changed();
+      heavyStart(`tx-${model}`);
       await this.call('load', { model: TX_MODELS[model]?.id || TX_MODELS.precise.id }, 'ready', job);
       job.status = 'decode'; this.changed();
       const pcm = await toPcm16k(track.blob, track.name);
@@ -164,7 +188,7 @@ export class LyricsTranscriber {
     if (this.busy) j.status = 'stopped';
     this.persist();
     this.job = null; this.inflight = false;
-    if (j && j.status === 'stopped' && this.worker) { this.worker.terminate(); this.worker = null; this.modelReady = null; }
+    if (j && j.status === 'stopped') this.release();
     if (!silent) this.changed(j);
   }
 
@@ -183,7 +207,7 @@ export class LyricsTranscriber {
     const j = this.job;
     if (!j || j.status !== 'listen' || this.inflight) return;
     const start = this.nextStart();
-    if (start == null) { j.status = 'done'; this.persist(); this.changed(); return; }
+    if (start == null) { j.status = 'done'; this.persist(); this.release(); this.changed(); return; }
     this.inflight = true;
     j.cursor = start;
     // Juste à la position de lecture : passage court (12 s) pour que les lignes arrivent vite ;
@@ -223,12 +247,20 @@ export class LyricsTranscriber {
     });
   }
 
+  /** Libère la mémoire du modèle (il se recharge depuis l'appareil en quelques secondes la fois suivante). */
+  release() {
+    if (this.busy) return;
+    if (this.worker) { this.worker.terminate(); this.worker = null; }
+    this.modelReady = null;
+    heavyEnd(`tx-${this.job?.model || 'precise'}`); heavyEnd('tx-fast'); heavyEnd('tx-precise');
+  }
+
   fail(text) {
     const j = this.job;
     if (this.waiter) { const w = this.waiter; this.waiter = null; w.ko(new Error(text)); return; }
     if (!j) return;
     j.status = 'error'; j.error = text;
-    this.persist(); this.changed();
+    this.persist(); this.release(); this.changed();
   }
 
   /** Paroles enregistrées avec le titre au fur et à mesure (jamais à la place de paroles ajoutées à la main). */
