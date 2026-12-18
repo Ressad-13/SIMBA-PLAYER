@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Essai paroles SIMBA</title>
+<style>
+  :root { --bg: #0a0b10; --card: #14151c; --line: #262833; --fg: #f2f3f7; --mut: #9a9cad; --violet: #8b5cf6; --ok: #34d399; --warn: #f5b041; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px 40px; }
+  h1 { font-size: 24px; margin: 6px 0 4px; } .sub { color: var(--mut); margin: 0 0 16px; font-size: 13.5px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  label.b { display: block; font-weight: 600; margin-bottom: 8px; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { flex: 1 1 0; min-width: 0; background: #1c1e28; color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; font: inherit; font-size: 13.5px; }
+  .seg button small { display: block; color: var(--mut); font-size: 11px; }
+  .seg button.on { border-color: var(--violet); background: #8b5cf626; }
+  input[type=file] { width: 100%; color: var(--mut); }
+  .go { width: 100%; padding: 14px; border: 0; border-radius: 14px; background: var(--violet); color: #fff; font: 600 16px/1 inherit; font-family: inherit; }
+  .go:disabled { opacity: .45; }
+  .row { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .chk { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: 13.5px; } .chk input { margin-top: 3px; }
+  #status { color: var(--mut); font-size: 13.5px; min-height: 20px; }
+  progress { width: 100%; height: 8px; margin-top: 6px; accent-color: var(--violet); }
+  #live { white-space: pre-wrap; color: #d8d9e4; font-size: 14px; max-height: 160px; overflow: auto; }
+  .lines p { margin: 0; padding: 6px 0; border-bottom: 1px solid #ffffff0d; display: flex; gap: 10px; }
+  .lines p b { color: var(--violet); font: 12px/1.6 ui-monospace, monospace; flex: none; }
+  .lines p.cur { color: #fff; } .lines p.cur b { color: var(--ok); }
+  audio { width: 100%; margin-top: 10px; }
+  .stats { color: var(--mut); font-size: 12.5px; }
+  .note { font-size: 12.5px; color: var(--mut); }
+  .small { background: #1c1e28; border: 1px solid var(--line); color: var(--fg); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; }
+  .err { color: #ff7a8a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Essai : paroles reconnues</h1>
+  <p class="sub">Page d'essai séparée, l'app n'est pas modifiée. Le morceau reste sur ton iPhone : seul le modèle de reconnaissance est téléchargé, une fois.</p>
+
+  <div class="card">
+    <label class="b">1. Choisis un morceau</label>
+    <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg">
+  </div>
+
+  <div class="card">
+    <label class="b">2. Modèle</label>
+    <div class="seg" id="model">
+      <button data-m="onnx-community/whisper-tiny" data-cpu="41" data-gpu="120">Petit<small>41 Mo · rapide</small></button>
+      <button data-m="onnx-community/whisper-base" data-cpu="77" data-gpu="206" class="on">Moyen<small>77 Mo · conseillé</small></button>
+      <button data-m="onnx-community/whisper-small" data-cpu="249" data-gpu="586">Grand<small>249 Mo · lent</small></button>
+    </div>
+    <label class="b" style="margin-top:14px">3. Durée</label>
+    <div class="seg" id="len">
+      <button data-l="60" class="on">1 minute<small>pour tester vite</small></button>
+      <button data-l="0">Morceau entier</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="gpu"><span>Accélération par la puce graphique (plus rapide, mais téléchargement environ 2,5 fois plus lourd)</span></label>
+    <label class="chk"><input type="checkbox" id="voice" checked><span>Renforcer la voix (atténue les basses et la grosse caisse avant l'écoute)</span></label>
+  </div>
+
+  <button class="go" id="go" disabled>Trouver les paroles</button>
+
+  <div class="card" style="margin-top:12px">
+    <div id="status">Choisis un morceau pour commencer.</div>
+    <progress id="prog" max="1" value="0" hidden></progress>
+    <div id="live"></div>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <div class="row"><label class="b" style="margin:0">Paroles synchronisées</label><button class="small" id="copy">Copier (LRC)</button></div>
+    <p class="stats" id="stats"></p>
+    <audio id="player" controls></audio>
+    <div class="lines" id="lines"></div>
+  </div>
+
+  <p class="note">Bon à savoir : la reconnaissance est faite pour la parole. Sur du rap avec instru forte, flow rapide, argot ou autotune, il y aura des erreurs. Le grand modèle est plus juste mais plus lent et plus lourd.</p>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const pick = (box) => box.querySelector('.on').dataset;
+const sizes = () => $('model').querySelectorAll('button').forEach((b) => { b.querySelector('small').textContent = `${$('gpu').checked ? b.dataset.gpu : b.dataset.cpu} Mo · ${{ 'onnx-community/whisper-tiny': 'rapide', 'onnx-community/whisper-base': 'conseillé', 'onnx-community/whisper-small': 'lent' }[b.dataset.m]}`; });
+document.addEventListener('change', (e) => { if (e.target.id === 'gpu') sizes(); });
+for (const box of [$('model'), $('len')]) box.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+});
+let file = null, lrc = '';
+$('file').addEventListener('change', () => { file = $('file').files[0] || null; $('go').disabled = !file; $('status').textContent = file ? `Prêt : ${file.name}` : 'Choisis un morceau pour commencer.'; });
+
+const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}`;
+
+/** Décode le morceau et le prépare pour la reconnaissance : mono, 16 kHz, voix renforcée si demandé. */
+async function prepare(f, maxSec, voice) {
+  const buf = await f.arrayBuffer();
+  const tmp = new (window.AudioContext || window.webkitAudioContext)();
+  const src = await new Promise((ok, ko) => tmp.decodeAudioData(buf, ok, ko));
+  tmp.close?.();
+  const dur = maxSec ? Math.min(src.duration, maxSec) : src.duration;
+  const off = new OfflineAudioContext(1, Math.ceil(dur * 16000), 16000);
+  const node = off.createBufferSource(); node.buffer = src;
+  let last = node;
+  if (voice) {
+    // Centre de l'image stéréo (là où est la voix) + coupe des graves (808, grosse caisse) et des très aigus
+    const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160; hp.Q.value = 0.7;
+    const hp2 = off.createBiquadFilter(); hp2.type = 'highpass'; hp2.frequency.value = 160; hp2.Q.value = 0.7;
+    const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+    const pres = off.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 2500; pres.gain.value = 4; pres.Q.value = 0.8;
+    last.connect(hp); hp.connect(hp2); hp2.connect(pres); pres.connect(lp); last = lp;
+  }
+  last.connect(off.destination);
+  node.start(0, 0, dur);
+  const out = await off.startRendering();
+  const pcm = out.getChannelData(0);
+  let peak = 0; for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  if (peak > 0) for (let i = 0; i < pcm.length; i++) pcm[i] /= peak;
+  return { pcm, dur };
+}
+
+const worker = new Worker('paroles-worker.js', { type: 'module' });
+let started = 0, tick = 0, dl = new Map();
+worker.onmessage = ({ data: m }) => {
+  if (m.type === 'status') $('status').textContent = m.text;
+  if (m.type === 'dl') {
+    dl.set(m.file, [m.loaded, m.total]);
+    let a = 0, b = 0; for (const [x, y] of dl.values()) { a += x; b += y; }
+    $('prog').hidden = false; $('prog').value = a / b;
+    $('status').textContent = `Téléchargement du modèle : ${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} Mo (une seule fois)`;
+  }
+  if (m.type === 'live') { $('prog').hidden = true; $('live').textContent = m.text; $('live').scrollTop = 1e9; }
+  if (m.type === 'error') { clearInterval(tick); $('status').innerHTML = `<span class="err">Erreur : ${m.text}</span>`; $('go').disabled = false; }
+  if (m.type === 'done') {
+    clearInterval(tick);
+    const lines = m.chunks.filter((c) => c.text.trim());
+    lrc = lines.map((c) => `[${fmt(c.timestamp[0] || 0)}] ${c.text.trim()}`).join('\n');
+    $('lines').innerHTML = lines.map((c, i) => `<p data-t="${c.timestamp[0] || 0}"><b>${fmt(c.timestamp[0] || 0)}</b><span>${c.text.trim().replace(/</g, '&lt;')}</span></p>`).join('') || '<p>Aucune parole reconnue.</p>';
+    $('stats').textContent = `${lines.length} lignes · calcul en ${m.seconds.toFixed(0)} s pour ${durSec.toFixed(0)} s de musique · ${m.device === 'webgpu' ? 'puce graphique' : 'processeur'}`;
+    $('res').hidden = false; $('live').textContent = '';
+    $('status').textContent = 'Terminé. Lance la lecture pour vérifier la synchronisation.';
+    $('go').disabled = false;
+  }
+};
+let durSec = 0;
+$('go').addEventListener('click', async () => {
+  if (!file) return;
+  $('go').disabled = true; $('res').hidden = true; $('live').textContent = ''; dl = new Map();
+  $('status').textContent = 'Préparation du son…';
+  try {
+    const { pcm, dur } = await prepare(file, Number(pick($('len')).l), $('voice').checked);
+    durSec = dur;
+    $('player').src = URL.createObjectURL(file);
+    started = performance.now();
+    tick = setInterval(() => { if ($('prog').hidden) $('status').textContent = `Écoute du morceau… ${((performance.now() - started) / 1000).toFixed(0)} s`; }, 1000);
+    worker.postMessage({ type: 'run', model: pick($('model')).m, audio: pcm, language: 'french', gpu: $('gpu').checked }, [pcm.buffer]);
+  } catch (e) {
+    $('status').innerHTML = `<span class="err">Impossible de lire ce fichier (${e?.message || e}).</span>`; $('go').disabled = false;
+  }
+});
+$('player').addEventListener('timeupdate', () => {
+  const t = $('player').currentTime; let cur = null;
+  for (const p of $('lines').children) { if (Number(p.dataset.t) <= t) cur = p; }
+  for (const p of $('lines').children) p.classList.toggle('cur', p === cur);
+});
+$('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(lrc); $('copy').textContent = 'Copié ✓'; } catch { $('copy').textContent = 'Copie impossible'; } setTimeout(() => { $('copy').textContent = 'Copier (LRC)'; }, 1500); });
+</script>
+</body>
+</html>
