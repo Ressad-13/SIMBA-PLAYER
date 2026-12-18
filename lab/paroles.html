@@ -41,7 +41,7 @@
 
   <div class="card">
     <label class="b">1. Choisis un morceau</label>
-    <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg">
+    <input type="file" id="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.ogg,.mov,.mp4">
   </div>
 
   <div class="card">
@@ -71,7 +71,7 @@
   <div class="card" id="res" hidden>
     <div class="row"><label class="b" style="margin:0">Paroles synchronisées</label><button class="small" id="copy">Copier (LRC)</button></div>
     <p class="stats" id="stats"></p>
-    <audio id="player" controls></audio>
+    <video id="player" controls playsinline style="width:100%;max-height:200px;margin-top:10px;border-radius:10px;background:#000"></video>
     <div class="lines" id="lines"></div>
   </div>
 
@@ -92,11 +92,72 @@ $('file').addEventListener('change', () => { file = $('file').files[0] || null; 
 
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 
+/* Vidéos .mov / .mp4 : Safari refuse de décoder leur son directement (erreur « null »).
+   On extrait alors la piste audio AAC du conteneur (MP4Box.js) et on la redonne au décodeur en flux ADTS. */
+let mp4boxReady = null;
+const loadMp4Box = () => mp4boxReady || (mp4boxReady = new Promise((ok, ko) => {
+  const sc = document.createElement('script');
+  sc.src = 'https://cdn.jsdelivr.net/npm/mp4box@0.5.3/dist/mp4box.all.min.js';
+  sc.onload = () => ok(window.MP4Box); sc.onerror = () => ko(new Error('extracteur vidéo indisponible (connexion ?)'));
+  document.head.append(sc);
+}));
+async function aacFromMp4(buf) {
+  const MP4Box = await loadMp4Box();
+  return new Promise((ok, ko) => {
+    const mp4 = MP4Box.createFile();
+    const parts = []; let total = 0, cfg = null, want = 0, got = 0;
+    mp4.onError = (e) => ko(new Error(String(e)));
+    mp4.onReady = (info) => {
+      const tr = info.audioTracks?.[0];
+      if (!tr) { ko(new Error('aucune piste audio dans cette vidéo')); return; }
+      if (!/^mp4a/.test(tr.codec)) { ko(new Error(`son de la vidéo au format ${tr.codec}, non pris en charge`)); return; }
+      const entry = mp4.getTrackById(tr.id).mdia.minf.stbl.stsd.entries[0];
+      const dsi = entry.esds?.esd?.descs?.[0]?.descs?.[0]?.data;
+      const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+      cfg = dsi && dsi.length >= 2
+        ? { obj: dsi[0] >> 3, fi: ((dsi[0] & 7) << 1) | (dsi[1] >> 7), ch: (dsi[1] >> 3) & 15 }
+        : { obj: 2, fi: Math.max(0, rates.indexOf(tr.audio.sample_rate)), ch: tr.audio.channel_count };
+      if (cfg.obj === 5 || cfg.obj === 29) cfg.obj = 2; // HE-AAC : le décodeur retrouve l'extension tout seul
+      want = tr.nb_samples;
+      mp4.setExtractionOptions(tr.id, null, { nbSamples: 1000 });
+      mp4.start();
+    };
+    mp4.onSamples = (id, user, samples) => {
+      for (const sm of samples) {
+        const len = sm.data.length + 7, h = new Uint8Array(7);
+        h[0] = 0xff; h[1] = 0xf1;
+        h[2] = ((cfg.obj - 1) << 6) | (cfg.fi << 2) | (cfg.ch >> 2);
+        h[3] = ((cfg.ch & 3) << 6) | (len >> 11);
+        h[4] = (len >> 3) & 0xff; h[5] = ((len & 7) << 5) | 0x1f; h[6] = 0xfc;
+        parts.push(h, sm.data); total += len;
+      }
+      got += samples.length;
+      if (got >= want) {
+        const out = new Uint8Array(total); let o = 0;
+        for (const x of parts) { out.set(x, o); o += x.length; }
+        ok(out.buffer);
+      }
+    };
+    const b = buf.slice(0); b.fileStart = 0;
+    mp4.appendBuffer(b); mp4.flush();
+  });
+}
+const decode = (ctx, buf) => new Promise((ok, ko) => ctx.decodeAudioData(buf, ok, (e) => ko(e || new Error('format non lisible'))));
+
 /** Décode le morceau et le prépare pour la reconnaissance : mono, 16 kHz, voix renforcée si demandé. */
 async function prepare(f, maxSec, voice) {
   const buf = await f.arrayBuffer();
   const tmp = new (window.AudioContext || window.webkitAudioContext)();
-  const src = await new Promise((ok, ko) => tmp.decodeAudioData(buf, ok, ko));
+  let src;
+  const isMp4 = /\.(mov|mp4|m4v)$/i.test(f.name) || /^video\//.test(f.type) || new TextDecoder().decode(new Uint8Array(buf, 4, 4)) === 'ftyp';
+  try {
+    if (location.hash === '#adts') throw new Error('test');
+    src = await decode(tmp, buf.slice(0));
+  } catch (e) {
+    if (!isMp4) throw e;
+    $('status').textContent = 'Extraction du son de la vidéo…';
+    src = await decode(tmp, await aacFromMp4(buf));
+  }
   tmp.close?.();
   const dur = maxSec ? Math.min(src.duration, maxSec) : src.duration;
   const off = new OfflineAudioContext(1, Math.ceil(dur * 16000), 16000);
