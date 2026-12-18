@@ -1958,3 +1958,11 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .glow-btn.ghost { background: transparent; box-shadow: none; border: 1px solid rgba(255, 255, 255, .18); }
 .ly-wait { height: auto; padding-top: 30px; }
 .ly-listen { opacity: .55; }
+/* Bandeau de reconnaissance + boutons de synchro : un seul en-tête collé en haut, l'un sous l'autre */
+.ly-head { position: sticky; top: 0; z-index: 3; }
+.ly-head > .ly-tx, .ly-head > .ly-tools { position: static; }
+.ly-head > .ly-tx { margin-bottom: 0; }
+.ly-head > .ly-tools { padding-bottom: 4px; }
+.ly-empty { justify-content: safe center; gap: 8px; }
+.glow-btn.ly-tx-go { width: auto; height: 44px; padding: 0 22px; font-size: 15px; }
+.ly-tx-link { font: inherit; font-size: 13px; color: var(--cyan); background: none; border: 0; padding: 6px; text-decoration: underline; text-underline-offset: 3px; }

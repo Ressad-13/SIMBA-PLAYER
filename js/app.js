@@ -1733,11 +1733,10 @@ function renderLyrics() {
       <div class="ly-empty">
         <span>${I.lyrics}</span>
         <h3>Pas de paroles pour ce titre</h3>
-        ${t ? `<button class="glow-btn small" data-ly-tx>Reconnaître les paroles</button>
-        <p class="ly-tx-sub">Le lecteur écoute le morceau et écrit les paroles pendant la lecture, dans toutes les langues. Tout se fait sur ton iPhone ; seul le modèle de reconnaissance se télécharge, une fois.</p>
+        ${t ? `<button class="glow-btn ly-tx-go" data-ly-tx>Reconnaître les paroles</button>
         <div class="ly-tx-models" role="radiogroup" aria-label="Modèle de reconnaissance">${Object.entries(TX_MODELS).map(([k, v]) => `<button role="radio" aria-checked="${k === prefs.txModel}" class="${(TX_MODELS[prefs.txModel] ? k === prefs.txModel : k === 'precise') ? 'on' : ''}" data-ly-txm="${k}">${v.label}<small>${v.size} Mo</small></button>`).join('')}</div>
-        <p class="ly-tx-sub">Ou ajoute-les toi-même : colle-les, ou importe un fichier <b>.lrc</b> portant le même nom que le morceau.</p>
-        <button class="glow-btn small ghost" data-ly-edit>Ajouter des paroles</button>` : ''}
+        <p class="ly-tx-sub">Le lecteur écoute le morceau et écrit les paroles pendant la lecture, dans toutes les langues. Tout se fait sur ton iPhone ; le modèle se télécharge une fois.</p>
+        <button class="ly-tx-link" data-ly-edit>ou ajouter des paroles toi-même</button>` : ''}
       </div>`;
 
     return;
@@ -1746,8 +1745,8 @@ function renderLyrics() {
   const off = Number(t.lyricsOffset) || 0;
   const j = tx.job && tx.job.track.id === t.id ? tx.job : null;
   const lastT = lyricsData.lines.at(-1)?.t ?? 0;
-  lyricsBox.innerHTML = `${banner}
-    ${lyricsData.synced ? `<div class="ly-tools"><button data-ly-off="-0.5" aria-label="Paroles plus tôt">−0,5 s</button><span data-ly-offv>${off ? `${off > 0 ? '+' : ''}${String(off).replace('.', ',')} s` : 'Synchro'}</span><button data-ly-off="0.5" aria-label="Paroles plus tard">+0,5 s</button></div>` : ''}
+  lyricsBox.innerHTML = `<div class="ly-head">${banner}
+    ${lyricsData.synced ? `<div class="ly-tools"><button data-ly-off="-0.5" aria-label="Paroles plus tôt">−0,5 s</button><span data-ly-offv>${off ? `${off > 0 ? '+' : ''}${String(off).replace('.', ',')} s` : 'Synchro'}</span><button data-ly-off="0.5" aria-label="Paroles plus tard">+0,5 s</button></div>` : ''}</div>
     <div class="ly-lines${lyricsData.synced ? ' synced' : ''}${karaoke ? ' karaoke' : ''}">${lyricsData.lines.map((l, i) =>
     `<p data-li="${i}"${l.t != null ? ` data-t="${l.t}"` : ''}>${karaoke && l.words ? l.words.map((w, k) => `<span class="w" data-w="${k}">${esc(w.text)}</span>`).join('') : l.text ? esc(l.text) : '<span class="ly-gap">♪</span>'}</p>`).join('')}${j && j.status === 'listen' && audio.currentTime > lastT ? '<p class="ly-listen"><span class="ly-gap">♪ écoute…</span></p>' : ''}</div>
     ${lyricsData.synced ? '' : '<p class="ly-note">Paroles non synchronisées</p>'}`;
