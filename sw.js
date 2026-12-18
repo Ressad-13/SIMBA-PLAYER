@@ -1,10 +1,10 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v66';
+const CACHE = 'simba-v67';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'css/refine.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/waveform3d.js', 'js/simba-avatar-generator.js', 'js/simba-avatar-animation.js', 'js/simba-music-dance-engine.js', 'js/simba-dance-visualizer.js', 'js/vendor/three.module.min.js', 'js/stats.js',
   'js/settings.js', 'js/sound.js', 'js/nowplaying.js', 'js/player.js', 'js/lyrics.js', 'js/recap.js', 'js/features.js', 'js/scene.js', 'js/experience.js', 'js/icons.js', 'js/util.js',
-  'js/dj.js', 'js/crossfade.js', 'js/library.js', 'js/downloads.js', 'js/voice.js', 'js/vinyl.js', 'js/tools.js', 'js/route.js', 'js/video.js', 'js/mastering.js', 'js/master-worklet.js', 'js/studio.js', 'js/genre-profiles.js', 'js/genreiq.js', 'js/genreui.js', 'js/sound-intelligence.js', 'js/covers.js', 'js/zip.js', 'js/transcribe.js', 'js/transcribe-worker.js',
+  'js/dj.js', 'js/crossfade.js', 'js/library.js', 'js/downloads.js', 'js/voice.js', 'js/vinyl.js', 'js/tools.js', 'js/route.js', 'js/video.js', 'js/mastering.js', 'js/master-worklet.js', 'js/studio.js', 'js/genre-profiles.js', 'js/genreiq.js', 'js/genreui.js', 'js/sound-intelligence.js', 'js/covers.js', 'js/zip.js', 'js/transcribe.js', 'js/transcribe-worker.js', 'js/simba-karaoke.js', 'js/separate-worker.js',
   'assets/simba-icon.svg', 'icons/logo.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'assets/cover-none.jpg', 'assets/cover-moon.jpg', 'assets/cover-blue.jpg', 'assets/cover-violet.jpg', 'assets/cover-fire.jpg',
   'assets/brain.jpg', 'assets/splash-lake.jpg',
@@ -54,7 +54,7 @@ let slowUntil = 0;
 // Moteur de reconnaissance des paroles (bibliothèque à version fixe, servie par jsDelivr) : gardé sur l'appareil
 // dès la première utilisation, pour que la reconnaissance marche ensuite sans connexion.
 // (Le modèle lui-même est gardé par la bibliothèque dans son propre cache.)
-const PINNED = ['https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/', 'https://cdn.jsdelivr.net/npm/mp4box@0.5.3/'];
+const PINNED = ['https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/', 'https://cdn.jsdelivr.net/npm/mp4box@0.5.3/', 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/'];
 self.addEventListener('fetch', (e) => {
   if (e.request.method === 'GET' && PINNED.some((p) => e.request.url.startsWith(p))) {
     e.respondWith(caches.open('simba-engines').then(async (c) => {

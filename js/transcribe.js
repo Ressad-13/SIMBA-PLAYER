@@ -75,9 +75,12 @@ async function aacFromMp4(buf) {
   });
 }
 
-async function toPcm16k(blob, name = '') {
+/**
+ * Décode un fichier (audio, ou son d'une vidéo .mov/.mp4) et le rééchantillonne, hors du moteur de lecture
+ * (contexte hors ligne : la lecture n'est pas touchée). Option : passe-haut (Hz) avant le rééchantillonnage.
+ */
+export async function decodeFile(blob, name = '', sampleRate = 16000, channels = 1, highpass = 0) {
   const buf = await blob.arrayBuffer();
-  // Décodage hors du moteur de lecture (contexte hors ligne) : la lecture n'est pas touchée
   const dctx = new OfflineAudioContext(1, 1, 44100);
   const decode = (b) => new Promise((ok, ko) => dctx.decodeAudioData(b, ok, (e) => ko(e || new Error('format non lisible'))));
   let src;
@@ -86,11 +89,16 @@ async function toPcm16k(blob, name = '') {
     if (!isMp4) throw e;
     src = await decode(await aacFromMp4(buf));
   }
-  const off = new OfflineAudioContext(1, Math.ceil(src.duration * 16000), 16000);
+  const off = new OfflineAudioContext(channels, Math.ceil(src.duration * sampleRate), sampleRate);
   const node = off.createBufferSource(); node.buffer = src;
-  const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 100; // grosse caisse et sub-basses
-  node.connect(hp); hp.connect(off.destination); node.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
+  let last = node;
+  if (highpass) { const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = highpass; node.connect(hp); last = hp; }
+  last.connect(off.destination); node.start();
+  return off.startRendering();
+}
+
+async function toPcm16k(blob, name = '') {
+  const pcm = (await decodeFile(blob, name, 16000, 1, 100)).getChannelData(0); // passe-haut : grosse caisse et sub-basses
   let peak = 0; for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
   if (peak > 0) for (let i = 0; i < pcm.length; i++) pcm[i] /= peak;
   return pcm;

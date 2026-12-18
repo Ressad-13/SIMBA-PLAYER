@@ -160,7 +160,10 @@ export class Engine {
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.78;
 
-      const chain = [src, this.mainGain, this.pre, ...this.bands, this.bassF, this.trebleF, this.boostF, this.vocalF,
+      // SIMBA Karaoké : étage d'effacement de la voix, au tout début (neutre tant que le karaoké est fermé)
+      this.buildKaraoke(ctx);
+      src.connect(this.kIn);
+      const chain = [this.kOut, this.mainGain, this.pre, ...this.bands, this.bassF, this.trebleF, this.boostF, this.vocalF,
         ...this.param, ...this.hpF, this.spIn];
       chain.reduce((a, b) => (a.connect(b), b));
       [this.spOut, this.comp, this.makeup, this.limiter, this.pan, this.masterIn].filter(Boolean).reduce((a, b) => (a.connect(b), b));
@@ -260,6 +263,87 @@ export class Engine {
     }
     conv.buffer = ir;
     merge.connect(conv); conv.connect(this.spWet); this.spWet.connect(this.spOut);
+  }
+
+  /* ---------------- SIMBA Karaoké ---------------- */
+
+  /**
+   * Effacement instantané de la voix : la voix principale est presque toujours au centre du mix. On garde la
+   * différence gauche − droite (ce qui n'est pas au centre) et on rajoute le centre sous 150 Hz (basse et grosse
+   * caisse, qui sont aussi au centre). « kDry » laisse passer le morceau d'origine (voix guide).
+   */
+  buildKaraoke(ctx) {
+    const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    this.kIn = g(); this.kOut = g(); this.kDry = g(1); this.kWet = g(0);
+    this.kIn.connect(this.kDry); this.kDry.connect(this.kOut);
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+    this.kIn.connect(split);
+    const side = g(), sideInv = g(-1), sL = g(0.7), sR = g(-0.7), mid = g(), mL = g(0.5), mR = g(0.5);
+    split.connect(sL, 0); split.connect(sR, 1); sL.connect(side); sR.connect(side);
+    split.connect(mL, 0); split.connect(mR, 1); mL.connect(mid); mR.connect(mid);
+    const lp = [0, 1].map(() => Object.assign(ctx.createBiquadFilter(), { type: 'lowpass' }));
+    lp.forEach((f) => { f.frequency.value = 150; f.Q.value = 0.7; });
+    mid.connect(lp[0]); lp[0].connect(lp[1]);
+    side.connect(merge, 0, 0); side.connect(sideInv); sideInv.connect(merge, 0, 1);
+    lp[1].connect(merge, 0, 0); lp[1].connect(merge, 0, 1);
+    merge.connect(this.kWet); this.kWet.connect(this.kOut);
+  }
+
+  /** remove : effacer la voix en direct ; guide : part du morceau d'origine gardée (0 à 1). */
+  setKaraoke({ remove = false, guide = 0 } = {}) {
+    if (!this.ctx || !this.kDry) return;
+    this.set(this.kDry.gain, remove ? guide : 1, 0.06);
+    this.set(this.kWet.gain, remove ? 1 - guide : 0, 0.06);
+  }
+
+  /** Micro (même moteur, pas de 2e contexte) : niveau, écho, retour casque ; branché à l'enregistrement si demandé. */
+  async micOn() {
+    if (!this.ctx) throw new Error('moteur audio indisponible');
+    if (this.mic) return this.mic;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* Safari ancien */ }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ctx = this.ctx, g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    const src = ctx.createMediaStreamSource(stream);
+    const hp = Object.assign(ctx.createBiquadFilter(), { type: 'highpass' }); hp.frequency.value = 90;
+    const level = g(0.8), out = g(1), echo = g(0.3), fb = g(0.32), monitor = g(0);
+    const delay = ctx.createDelay(1); delay.delayTime.value = 0.24;
+    const tone = Object.assign(ctx.createBiquadFilter(), { type: 'lowpass' }); tone.frequency.value = 4500;
+    src.connect(hp); hp.connect(level); level.connect(out);
+    level.connect(delay); delay.connect(tone); tone.connect(fb); fb.connect(delay); tone.connect(echo); echo.connect(out);
+    out.connect(monitor); monitor.connect(ctx.destination);
+    const analyser = ctx.createAnalyser(); analyser.fftSize = 2048; hp.connect(analyser);
+    this.mic = { stream, src, level, echo, monitor, out, analyser };
+    return this.mic;
+  }
+
+  setMic({ level, echo, monitor } = {}) {
+    const m = this.mic; if (!m) return;
+    if (level != null) this.set(m.level.gain, level, 0.05);
+    if (echo != null) this.set(m.echo.gain, echo * 0.8, 0.05);
+    if (monitor != null) this.set(m.monitor.gain, monitor ? 1 : 0, 0.05);
+  }
+
+  micOff() {
+    const m = this.mic; if (!m) return;
+    this.recordStop();
+    m.stream.getTracks().forEach((t) => t.stop());
+    try { m.src.disconnect(); m.out.disconnect(); m.monitor.disconnect(); } catch { /* déjà débranché */ }
+    this.mic = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* Safari ancien */ }
+  }
+
+  /** Flux à enregistrer : la musique telle qu'on l'entend + la voix du micro (avec son écho). */
+  recordStream() {
+    const ctx = this.ctx; if (!ctx || !this.mic) return null;
+    if (!this.recDest) this.recDest = ctx.createMediaStreamDestination();
+    this.analyser.connect(this.recDest); this.mic.out.connect(this.recDest);
+    return this.recDest.stream;
+  }
+
+  recordStop() {
+    if (!this.recDest) return;
+    try { this.analyser.disconnect(this.recDest); } catch { /* déjà débranché */ }
+    try { this.mic?.out.disconnect(this.recDest); } catch { /* déjà débranché */ }
   }
 
   /** Attache un 2e élément audio (titre suivant du Smart Crossfade) au même graphe — pas de 2e moteur. */

@@ -594,6 +594,23 @@ views.dance = {
   },
   hide() { this.v?.hide(); },
 };
+// SIMBA Karaoké : module chargé seulement à la première ouverture
+views.karaoke = {
+  async show() {
+    if (!this.v) {
+      const { KaraokeView } = await import('./simba-karaoke.js');
+      this.v = new KaraokeView($('karaoke'), {
+        engine, audio, tracks: () => state.tracks, byId, current,
+        load: (id) => load(id), play: () => play(), objectUrl: () => state.objectUrl, artFor,
+        recentIds: (n) => recentlyPlayedIds(n, (id) => !!byId(id)), tx, txModel: () => prefs.txModel,
+        parseLyrics, lineAt, I, esc, saveFile, toast, editTrack: (id) => editTrack(id),
+        close: () => { if (overlayStack.at(-1) === 'karaoke') closeOverlay(); },
+      });
+    }
+    if (overlayStack.includes('karaoke')) this.v.show();
+  },
+  hide() { this.v?.hide(); },
+};
 function openOverlay(name) {
   if (overlayStack.at(-1) === name) return;
   const el = $(name);
@@ -603,6 +620,7 @@ function openOverlay(name) {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
   if (name === 'player') { renderPlayer(); startPlayerFx(); }
   if (name === 'dance' && overlayStack.includes('player')) stopPlayerFx();   // une seule scène 3D à la fois
+  if (name === 'karaoke') { engine.ensure(); if (overlayStack.includes('player')) stopPlayerFx(); }
   views[name]?.show();
 }
 function closeOverlay() {
@@ -614,7 +632,7 @@ function closeOverlay() {
   if (name === 'player') stopPlayerFx();
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 360 : 0);
   if (overlayStack.at(-1) === 'intelligence') views.intelligence.render();
-  if (overlayStack.at(-1) === 'player') { renderPlayer(); if (name === 'dance') startPlayerFx(); }
+  if (overlayStack.at(-1) === 'player') { renderPlayer(); if (name === 'dance' || name === 'karaoke') startPlayerFx(); }
 }
 
 document.addEventListener('click', (e) => {
@@ -2032,6 +2050,7 @@ fxAudio.addEventListener('playing', () => {
 audio.addEventListener('handoff', () => { if (overlayStack.includes('player')) renderPlayer(); });
 audio.addEventListener('pause', () => { renderPlayState(); tracker.pause(); saveState(); xf.pause(); });
 audio.addEventListener('ended', () => {
+  if (views.karaoke.v?.holdsEnd()) { views.karaoke.v.onEnded(); return; } // le karaoké garde la fin du titre (sa note)
   // Comparaison original / optimisé, mesurée en direct pendant l'écoute (loudness intégré, True Peak, PLR)
   const done = current();
   const mm = mastering.meter;
@@ -2176,6 +2195,7 @@ const np = new NowPlaying({
     { id: 'eq', label: 'Égaliseur 10 bandes', sub: 'Pour tous les morceaux', icon: 'equalizer' },
     { id: 'viz', label: 'Style du visualiseur', sub: 'Change l’animation sous le titre', icon: 'visualizer' },
     { id: 'dance', label: 'SIMBA Dance 3D', sub: 'Avatars créés par l’app, qui dansent sur la musique', icon: 'dance3d' },
+    { id: 'karaoke', label: 'SIMBA Karaoké', sub: 'Chanter sur tes titres, sans la voix', icon: 'mic' },
   ],
   onExtra: (id) => {
     if (id === 'master') { closeOverlay(); openMaster(); }
@@ -2188,6 +2208,7 @@ const np = new NowPlaying({
     if (id === 'eq') openOverlay('eq');
     if (id === 'viz') $('vizModeBtn').click();
     if (id === 'dance') openOverlay('dance');
+    if (id === 'karaoke') openOverlay('karaoke');
   },
 });
 

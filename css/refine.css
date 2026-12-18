@@ -305,3 +305,109 @@ body { background: var(--bg); }
 @media (prefers-reduced-motion: reduce) {
   .tab.active .ic-on, .play-ring .ic, .mini-btn .ic, .fav-btn.on .ic, .t-fav.on .ic { animation: none !important; }
 }
+
+/* =====================================================================
+   SIMBA Karaoké (v67) — même charte : surfaces plates, filets, SF Pro, icônes au trait.
+   Seul effet fort : les mots chantés se remplissent du dégradé SIMBA (le dégradé = le temps écoulé).
+   ===================================================================== */
+#karaoke.kk-ov { background: var(--bg); padding: calc(var(--safe-t) + 14px) 20px calc(var(--safe-b) + 20px); }
+#karaoke.kk-singing { overflow: hidden; padding: 0; }
+.kk-ov svg { width: 22px; height: 22px; }
+.kk-cb { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--hair-2); background: rgba(15, 17, 27, .6); display: grid; place-items: center; color: var(--text); flex: none; padding: 0; }
+.kk-cb svg { width: 19px; height: 19px; }
+.kk-cb-sp { width: 40px; flex: none; }
+.kk-hd { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.kk-hd h1 { font-size: 32px; font-weight: 700; letter-spacing: -.8px; }
+.kk-lead { color: var(--muted); font-size: 14px; margin: 6px 0 18px; max-width: 32ch; }
+.kk-search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: var(--r-m); background: var(--s1); border: 1px solid var(--hair); color: var(--dim); }
+.kk-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: inherit; font-size: 15px; }
+.kk-search input::placeholder { color: var(--dim); }
+.kk-pills { display: flex; gap: 8px; margin: 14px 0 6px; overflow-x: auto; scrollbar-width: none; }
+.kk-pills button { height: 36px; padding: 0 15px; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; border: 1px solid var(--hair-2); background: none; color: var(--text); white-space: nowrap; }
+.kk-pills button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.kk-list { margin-top: 4px; }
+.kk-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.kk-art { width: 56px; height: 56px; border-radius: var(--r-s); background: var(--s2) center / cover; flex: none; }
+.kk-meta { flex: 1; min-width: 0; }
+.kk-meta b { display: block; font-size: 16px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-meta small { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-st { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.kk-st i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); flex: none; }
+.kk-st.ready { color: var(--text); } .kk-st.ready i { background: var(--accent); }
+.kk-sing { width: 42px; height: 42px; border-radius: 50%; background: var(--s2); border: 1px solid var(--hair-2); display: grid; place-items: center; color: var(--text); flex: none; padding: 0; }
+.kk-sing svg { width: 20px; height: 20px; }
+.kk-empty { color: var(--muted); font-size: 14px; padding: 26px 0; }
+.kk-note { color: var(--dim); font-size: 12.5px; line-height: 1.5; margin-top: 18px; }
+
+/* Chanter */
+.kk-amb { position: absolute; left: -60px; right: -60px; top: -60px; height: 480px; background: center / cover; filter: blur(60px) saturate(1.2) brightness(.55); opacity: .55; pointer-events: none; }
+.kk-amb::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 30%, var(--bg)); }
+.kk-k, .kk-end { position: absolute; inset: 0; display: flex; flex-direction: column; padding: calc(var(--safe-t) + 14px) 20px calc(var(--safe-b) + 18px); }
+.kk-kt { position: relative; display: flex; align-items: center; gap: 12px; }
+.kk-mid { flex: 1; min-width: 0; text-align: center; }
+.kk-mid b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-mid small { color: var(--muted); font-size: 12.5px; }
+.kk-menu { position: absolute; right: 0; top: 48px; z-index: 5; min-width: 250px; background: var(--s2); border: 1px solid var(--hair-2); border-radius: var(--r-m); padding: 6px; box-shadow: 0 20px 50px rgba(0, 0, 0, .6); }
+.kk-menu button { display: block; width: 100%; text-align: left; padding: 12px; border-radius: var(--r-s); background: none; border: 0; color: var(--text); font: inherit; font-size: 15px; }
+.kk-seg { display: flex; padding: 3px; border-radius: 999px; background: var(--s1); border: 1px solid var(--hair); margin: 16px auto 0; width: max-content; max-width: 100%; }
+.kk-seg button { height: 32px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); background: none; border: 0; }
+.kk-seg button.on { background: var(--text); color: var(--bg); }
+.kk-lyr { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 4px; }
+.kk-l { font-weight: 700; letter-spacing: -.6px; }
+.kk-prev { font-size: 19px; color: var(--dim); min-height: 1.3em; }
+.kk-nxt { font-size: 19px; color: var(--muted); min-height: 1.3em; }
+.kk-cur { font-size: 31px; line-height: 1.2; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kk-cur .w { -webkit-text-fill-color: rgba(243, 244, 248, .26); transition: -webkit-text-fill-color .3s var(--ease-out); }
+.kk-cur .w.done { -webkit-text-fill-color: transparent; }
+.kk-cur.kk-wait .w { -webkit-text-fill-color: rgba(243, 244, 248, .55); }
+.kk-cur .kk-msg { -webkit-text-fill-color: var(--muted); font-size: 22px; font-weight: 600; }
+.kk-cue { display: flex; gap: 7px; height: 7px; opacity: 0; transition: opacity .2s; }
+.kk-cue i { width: 7px; height: 7px; border-radius: 50%; background: var(--text); transition: opacity .2s; }
+.kk-prep { align-self: stretch; text-align: left; }
+.kk-prep-t { font-size: 22px; font-weight: 700; letter-spacing: -.4px; margin-bottom: 14px; }
+.kk-pl { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); padding: 7px 0; }
+.kk-pl i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+.kk-pl.run { color: var(--text); } .kk-pl.run i { background: var(--accent); animation: lyTxPulse 1.2s ease-in-out infinite; }
+.kk-pl.ok { color: var(--text); } .kk-pl.ok i { background: var(--accent); }
+.kk-pl.err i { background: #ff6b81; }
+.kk-now { margin-top: 18px; height: 46px; padding: 0 20px; border-radius: 999px; border: 1px solid var(--hair-2); background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; }
+.kk-prep-n { color: var(--dim); font-size: 12.5px; margin-top: 10px; max-width: 34ch; }
+.kk-prog { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); }
+.kk-prog i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--grad); }
+.kk-tm { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 7px 0 14px; font-variant-numeric: tabular-nums; }
+.kk-mic { background: var(--s1); border: 1px solid var(--hair); border-radius: var(--r-l); padding: 14px 16px; }
+.kk-mrow { display: flex; align-items: center; gap: 14px; }
+.kk-rec { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid var(--text); display: grid; place-items: center; flex: none; background: none; padding: 0; }
+.kk-rec i { width: 20px; height: 20px; border-radius: 50%; background: #ff453a; transition: all .25s var(--ease-out); }
+.kk-rec.on i { width: 16px; height: 16px; border-radius: 4px; }
+.kk-sliders { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.kk-sl { display: grid; grid-template-columns: 62px 1fr 30px; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.kk-sl em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.kk-sl input { width: 100%; accent-color: var(--accent); height: 22px; }
+.kk-lvl { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.kk-mon { display: flex; align-items: center; gap: 7px; background: none; border: 0; padding: 4px 0; color: var(--dim); font: inherit; font-size: 12.5px; flex: none; }
+.kk-mon svg { width: 16px; height: 16px; }
+.kk-mon.on { color: var(--text); }
+.kk-bars { flex: 1; display: flex; gap: 3px; align-items: center; height: 14px; }
+.kk-bars i { flex: 1; height: 2px; border-radius: 1px; background: var(--muted); }
+.kk-warn { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+.kk-ctl { display: flex; justify-content: space-around; align-items: center; margin-top: 14px; }
+.kk-pp { width: 64px; height: 64px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; border: 0; padding: 0; }
+.kk-pp svg { width: 26px; height: 26px; }
+.kk-sm { background: none; border: 0; color: var(--muted); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; }
+
+/* Fin */
+.kk-big { text-align: center; margin: 48px 0 4px; }
+.kk-big b { font-size: 112px; font-weight: 200; letter-spacing: -6px; line-height: 1; font-variant-numeric: tabular-nums; }
+.kk-big span { display: block; color: var(--muted); font-size: 15px; margin-top: 6px; }
+.kk-verdict { text-align: center; font-size: 19px; font-weight: 600; letter-spacing: -.3px; margin: 16px auto 0; max-width: 26ch; }
+.kk-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 30px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.kk-stats div { padding: 14px 0; text-align: center; } .kk-stats div + div { border-left: 1px solid var(--hair); }
+.kk-stats b { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kk-stats small { color: var(--muted); font-size: 12px; }
+.kk-acts { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.kk-btn { height: 52px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 10px; font: inherit; font-size: 16px; font-weight: 600; border: 1px solid var(--hair-2); background: none; color: var(--text); }
+.kk-btn svg { width: 20px; height: 20px; }
+.kk-btn.pri { background: var(--text); color: var(--bg); border-color: var(--text); }
+.kk-priv { text-align: center; color: var(--dim); font-size: 12.5px; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .kk-cur .w, .kk-rec i { transition: none; } }
