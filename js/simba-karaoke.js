@@ -1,5 +1,5 @@
 // SIMBA Karaoké : chanter sur ses titres, sans la voix.
-// - Voix séparée par IA (Spleeter, sur l'appareil, préparée une fois par titre). L'instru et la voix sont jouées par
+// - Voix séparée par IA (modèle MDX-Net d'Ultimate Vocal Remover, sur l'appareil, préparée une fois par titre). L'instru et la voix sont jouées par
 //   le moteur audio, calées sur le lecteur : curseur « voix originale » de 0 à 100 %, sans changer de fichier.
 // - Paroles : celles du titre, sinon reconnues par SIMBA sur la voix séparée (sans l'instru), minutées mot par mot.
 // - Micro dans le même moteur audio : niveau, écho, retour casque, enregistrement de la prestation.
@@ -38,6 +38,8 @@ function wavToBuffer(ctx, ab) {
 
 /** Voix séparée 44,1 kHz → 22,05 kHz (moitié moins de mémoire ; suffisant pour une voix guide). */
 function half(x) { const y = new Float32Array(x.length >> 1); for (let i = 0; i < y.length; i++) y[i] = (x[2 * i] + x[2 * i + 1]) * 0.5; return y; }
+
+const SEP = 'mdx1'; // version du modèle de séparation
 
 /** Préréglages du curseur « voix originale ». */
 const PRESETS = [[0, 'Sans la voix'], [0.35, 'Voix guide'], [1, 'Original']];
@@ -96,7 +98,8 @@ export class KaraokeView {
 
   /* ================= Écran de choix ================= */
 
-  ready(id) { return !!this.S.ready[id]; }
+  /** Préparé avec le modèle actuel (MDX). Les préparations Spleeter (v67–v69) sont refaites : voix bien moins retirée. */
+  ready(id) { return this.S.ready[id]?.m === SEP; }
 
   statusOf(t) {
     const lyr = t.lyrics && /\[\d+:\d+/.test(t.lyrics);
@@ -139,7 +142,7 @@ export class KaraokeView {
             <span class="kk-meta"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small><span class="kk-st ${cls}"><i></i>${txt}</span></span>
             <button class="kk-sing" aria-label="Chanter ${esc(t.title)}">${I.mic}</button></div>`;
         }).join('') : `<p class="kk-empty">${this.tab === 'ready' && !this.q ? 'Aucun titre préparé pour l’instant. Touche le micro d’un titre pour le préparer.' : this.tab === 'fav' && !this.q ? 'Aucun favori pour l’instant.' : 'Aucun titre.'}</p>`}</div>
-        <p class="kk-note">La préparation se fait sur ton iPhone et reste enregistrée avec le titre. La première fois, un modèle de séparation de la voix se télécharge (78 Mo).</p>
+        <p class="kk-note">La préparation se fait sur ton iPhone et reste enregistrée avec le titre. La première fois, un modèle de séparation de la voix se télécharge (30 Mo).</p>
       </div>`;
   }
 
@@ -206,7 +209,7 @@ export class KaraokeView {
       // Préparations d'avant la v69 : pas de voix séparée gardée → on refait (curseur voix + paroles sur la voix)
       const hit = c && await c.match(keyOf(id, 'instru.wav')) && await c.match(keyOf(id, 'vocal.wav'));
       if (!hit) { delete this.S.ready[id]; this.save(); }
-    }
+    } else if (this.S.ready[id]) { delete this.S.ready[id]; this.save(); } // ancienne séparation : à refaire
     this.renderSing();
     this.startLoop();
     await this.loadPitch(id);
@@ -231,6 +234,7 @@ export class KaraokeView {
     if (p.voice === 'todo') {
       p.voice = 'run'; this.renderSing();
       try { vocal16 = await this.separate(t, p); p.voice = 'done'; } catch (e) { p.voice = 'err'; p.err = e.message || String(e); }
+      if (this.prep === p && p.voice === 'done' && this.skipWait) this.applyMode(); // on chante déjà : l'instru prend le relais
       if (this.prep !== p) return;
       this.renderSing();
     }
@@ -241,8 +245,10 @@ export class KaraokeView {
       p.lyrics = 'run'; this.renderSing();
       const tx = this.api.tx;
       if (!vocal16 && p.voice === 'done') vocal16 = await this.loadVocal16(t.id);
-      // Pendant la reconnaissance, l'instru et la voix sortent de la mémoire (le modèle de paroles est gros)
-      this.api.engine.stemsClear?.(); this.stems = null;
+      // Pendant la reconnaissance, l'instru et la voix sortent de la mémoire (le modèle de paroles est gros),
+      // sauf si l'on chante déjà : on garde alors l'instru propre plutôt que de revenir à l'original.
+      if (!this.skipWait) { this.api.engine.stemsClear?.(); this.stems = null; }
+      else this.applyMode();
       // Modèle Précis : sur du chant, le Rapide perd la plupart des mots (mesuré). Repli automatique sur le Rapide
       // si Précis a déjà fait fermer l'app sur cet appareil (voir LyricsTranscriber.start).
       tx.start(t, { model: 'precise', pcm: vocal16 || undefined, fresh: !!vocal16, vocal: !!vocal16, winLen: vocal16 ? 15 : 0 });
@@ -298,7 +304,11 @@ export class KaraokeView {
       this.worker.onmessage = ({ data: m }) => {
         if (m.type === 'dl') { p.step = 'dl'; (p.files ||= {})[m.label] = [m.loaded, m.total]; this.updatePrep(); }
         else if (m.type === 'status') { p.step = 'load'; this.updatePrep(); }
-        else if (m.type === 'progress') { p.step = 'run'; p.pct = Math.round((m.done / m.total) * 100); this.updatePrep(); }
+        else if (m.type === 'progress') {
+          p.step = 'run'; p.pct = Math.round((m.done / m.total) * 100); p.gpu = m.ep === 'webgpu';
+          p.left = m.done >= 2 ? (m.seconds / m.done) * (m.total - m.done) : null;
+          this.updatePrep();
+        }
         else if (m.type === 'done') ok(m);
         else if (m.type === 'error') ko(new Error(m.text));
       };
@@ -313,7 +323,7 @@ export class KaraokeView {
     const pb = new Float32Array(res.pitch.length + 1); pb[0] = res.hop; pb.set(res.pitch, 1);
     await c.put(keyOf(t.id, 'pitch.bin'), new Response(pb.buffer));
     this.pitch = { hop: res.hop, f0: pb.subarray(1) };
-    this.S.ready[t.id] = Date.now(); this.save();
+    this.S.ready[t.id] = { m: SEP, at: Date.now() }; this.save();
     return vocalToPcm16k(voc, sr / 2); // pour les paroles, sans relire le fichier
   }
 
@@ -322,11 +332,11 @@ export class KaraokeView {
     const mo = (x) => Math.round(x / 1e6);
     let voice;
     if (p.voice === 'done') voice = ['ok', 'Voix séparée'];
-    else if (p.voice === 'err') voice = ['err', `Séparation de la voix impossible : ${p.err}. Elle sera atténuée en direct (moins propre).`];
+    else if (p.voice === 'err') voice = ['err', `Séparation de la voix impossible : ${p.err}. Le titre est joué avec sa voix.`];
     else if (p.voice === 'todo') voice = ['', 'Retrait de la voix'];
     else {
       const f = Object.values(p.files || {}); const a = f.reduce((n, [x]) => n + x, 0), b = f.reduce((n, [, y]) => n + y, 0);
-      voice = ['run', { decode: 'Lecture du fichier…', dl: `Téléchargement du modèle : ${mo(a)} / ${Math.max(78, mo(b))} Mo (une seule fois)`, load: 'Chargement du modèle…', run: `Retrait de la voix · ${p.pct} %`, save: 'Enregistrement…' }[p.step] || 'Retrait de la voix…'];
+      voice = ['run', { decode: 'Lecture du fichier…', dl: `Téléchargement du modèle : ${mo(a)} / ${Math.max(30, mo(b))} Mo (une seule fois)`, load: 'Chargement du modèle…', run: `Retrait de la voix · ${p.pct} %${p.left != null ? ` · encore ${p.left >= 90 ? `${Math.round(p.left / 60)} min` : `${Math.max(5, Math.round(p.left / 5) * 5)} s`}` : ''}`, save: 'Enregistrement…' }[p.step] || 'Retrait de la voix…'];
     }
     let lyr;
     if (p.lyrics === 'done') lyr = ['ok', 'Paroles prêtes'];
@@ -350,7 +360,7 @@ export class KaraokeView {
   renderSing() {
     if (this.screen !== 'sing' || !this.track) return;
     const { I, esc, artFor } = this.api, t = this.track;
-    const v = this.S.voice;
+    const v = this.S.voice, sep = this.ready(t.id);
     const waiting = this.preparing && !this.skipWait;
     const r = this.prepText();
     const micOn = !!this.api.engine.mic;
@@ -362,15 +372,15 @@ export class KaraokeView {
           <div class="kk-mid"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small></div>
           <button class="kk-cb" data-kk="more" aria-label="Plus d’options">${I.dots}</button>
           <div class="kk-menu" hidden><button data-kk-menu="edit">Corriger les paroles</button><button data-kk-menu="redo">Refaire le retrait de la voix</button><button data-kk-menu="drop">Supprimer la préparation de ce titre</button></div></header>
-        <div class="kk-seg" role="radiogroup" aria-label="Voix du titre">${PRESETS.map(([k, l]) => `<button role="radio" aria-checked="${k === v}" class="${k === v ? 'on' : ''}" data-kk-mode="${k}">${l}</button>`).join('')}</div>
-        <label class="kk-sl kk-vo"><span>Voix originale</span><input type="range" min="0" max="100" value="${Math.round(v * 100)}" data-kk-range="voice" aria-label="Volume de la voix originale"><em>${Math.round(v * 100)}</em></label>
+        <div class="kk-seg${sep ? '' : ' off'}" role="radiogroup" aria-label="Voix du titre">${PRESETS.map(([k, l]) => `<button role="radio" aria-checked="${k === v}" class="${k === v ? 'on' : ''}" data-kk-mode="${k}"${sep ? '' : ' disabled'}>${l}</button>`).join('')}</div>
+        <label class="kk-sl kk-vo${sep ? '' : ' off'}"><span>${sep ? 'Voix originale' : 'Voix : après la séparation'}</span><input type="range" min="0" max="100" value="${Math.round(v * 100)}" data-kk-range="voice" aria-label="Volume de la voix originale"${sep ? '' : ' disabled'}><em>${sep ? Math.round(v * 100) : ''}</em></label>
         <div class="kk-lyr">${waiting && r ? `
           <div class="kk-prep">
             <p class="kk-prep-t">SIMBA prépare ce titre</p>
             <div data-prep class="kk-pl ${r[0][0]}"><i></i><span>${r[0][1]}</span></div>
             <div data-prep class="kk-pl ${r[1][0]}"><i></i><span>${r[1][1]}</span></div>
             <button class="kk-now" data-kk="now">Chanter sans attendre</button>
-            <p class="kk-prep-n">Sans attendre, la voix est effacée en direct et les paroles s’affichent au fur et à mesure.</p>
+            <p class="kk-prep-n">Sans attendre, le titre est joué avec sa voix jusqu’à la fin de la séparation, puis l’instru prend le relais toute seule.</p>
           </div>` : `
           <div class="kk-l kk-prev" data-l="prev"></div><div class="kk-cue" data-l="cue"><i></i><i></i><i></i></div>
           <div class="kk-l kk-cur" data-l="cur"></div><div class="kk-l kk-nxt" data-l="next"></div>`}</div>
@@ -419,8 +429,9 @@ export class KaraokeView {
 
   applyVoice() {
     const { engine } = this.api, v = this.S.voice;
+    // Pas d'effacement « en direct » (centre du mix) : il abîmait toute la musique. Sans séparation prête : original.
     if (this.stems) { engine.setKaraoke({ mute: true }); engine.stemsVoice(v); }
-    else engine.setKaraoke(v >= 0.99 ? { remove: false } : { remove: true, guide: v });
+    else engine.setKaraoke({ remove: false });
   }
 
   /** Cale l'instru et la voix sur le lecteur (lecture, pause, saut, dérive). */

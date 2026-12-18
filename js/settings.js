@@ -10,7 +10,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '69 · karaoké : instru et voix séparées, paroles calées mot par mot'; // à faire évoluer avec le cache du service worker
+export const BUILD = '70 · karaoké : séparation MDX-Net (UVR), plus d’effacement en direct'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
