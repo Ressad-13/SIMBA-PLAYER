@@ -10,7 +10,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '65 · paroles reconnues : plus de phrases répétées en boucle'; // à faire évoluer avec le cache du service worker
+export const BUILD = '66 · paroles reconnues : bandeau lisible'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
