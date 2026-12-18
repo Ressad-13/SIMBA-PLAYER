@@ -1,11 +1,12 @@
 // SIMBA Karaoké : chanter sur ses titres, sans la voix.
-// - Voix retirée par IA (Spleeter, sur l'appareil, préparée une fois par titre) ou effacée en direct (centre du mix).
-// - Paroles : celles du titre, sinon reconnues par SIMBA (même moteur que l'écran Paroles).
+// - Voix séparée par IA (Spleeter, sur l'appareil, préparée une fois par titre). L'instru et la voix sont jouées par
+//   le moteur audio, calées sur le lecteur : curseur « voix originale » de 0 à 100 %, sans changer de fichier.
+// - Paroles : celles du titre, sinon reconnues par SIMBA sur la voix séparée (sans l'instru), minutées mot par mot.
 // - Micro dans le même moteur audio : niveau, écho, retour casque, enregistrement de la prestation.
 // - Note de justesse : hauteur de ta voix comparée à celle de la voix séparée du titre.
 // Rien ne quitte l'appareil : seuls les modèles sont téléchargés, une fois.
 
-import { decodeFile, heavyStart, heavyEnd, crashedBefore } from './transcribe.js';
+import { decodeFile, vocalToPcm16k, heavyStart, heavyEnd, crashedBefore } from './transcribe.js';
 
 const STORE = 'simba:karaoke';
 const CACHE = 'simba-karaoke';
@@ -13,21 +14,33 @@ const keyOf = (id, what) => `/karaoke/${encodeURIComponent(id)}/${what}`;
 const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 function loadStore() {
-  try { return { ready: {}, best: {}, level: 0.8, echo: 0.3, monitor: false, mode: 'clean', ...JSON.parse(localStorage.getItem(STORE)) }; } catch { return { ready: {}, best: {}, level: 0.8, echo: 0.3, monitor: false, mode: 'clean' }; }
+  const base = { ready: {}, best: {}, level: 0.8, echo: 0.3, monitor: false, voice: 0 };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(STORE)) }; } catch { return base; }
 }
 
-/** WAV 16 bits stéréo (instru préparée, gardée sur l'appareil). */
-function wavBlob([L, R], sr) {
-  const n = L.length, dv = new DataView(new ArrayBuffer(44 + n * 4));
+/** WAV 16 bits (instru stéréo, voix mono), gardé sur l'appareil. */
+function wavBlob(chs, sr) {
+  const C = chs.length, n = chs[0].length, bytes = n * C * 2, dv = new DataView(new ArrayBuffer(44 + bytes));
   const s = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
-  s(0, 'RIFF'); dv.setUint32(4, 36 + n * 4, true); s(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true);
-  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); s(36, 'data'); dv.setUint32(40, n * 4, true);
-  for (let i = 0, o = 44; i < n; i++, o += 4) {
-    dv.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 32767, true);
-    dv.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true);
-  }
+  s(0, 'RIFF'); dv.setUint32(4, 36 + bytes, true); s(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, C, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * C * 2, true); dv.setUint16(32, C * 2, true); dv.setUint16(34, 16, true); s(36, 'data'); dv.setUint32(40, bytes, true);
+  for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < C; c++, o += 2) dv.setInt16(o, Math.max(-1, Math.min(1, chs[c][i])) * 32767, true);
   return new Blob([dv.buffer], { type: 'audio/wav' });
 }
+
+/** WAV 16 bits enregistré → AudioBuffer à son propre débit (lu directement : pas de décodage ni de copie en plus). */
+function wavToBuffer(ctx, ab) {
+  const dv = new DataView(ab), C = dv.getUint16(22, true), sr = dv.getUint32(24, true), n = Math.floor(dv.getUint32(40, true) / (2 * C));
+  const buf = ctx.createBuffer(C, n, sr), pcm = new Int16Array(ab, 44, n * C);
+  for (let c = 0; c < C; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] = pcm[i * C + c] / 32768; }
+  return buf;
+}
+
+/** Voix séparée 44,1 kHz → 22,05 kHz (moitié moins de mémoire ; suffisant pour une voix guide). */
+function half(x) { const y = new Float32Array(x.length >> 1); for (let i = 0; i < y.length; i++) y[i] = (x[2 * i] + x[2 * i + 1]) * 0.5; return y; }
+
+/** Préréglages du curseur « voix originale ». */
+const PRESETS = [[0, 'Sans la voix'], [0.35, 'Voix guide'], [1, 'Original']];
 
 /** Hauteur (Hz) d'un extrait de micro (YIN), 0 si pas de voix. */
 function yin(buf, sr) {
@@ -62,6 +75,12 @@ export class KaraokeView {
     el.karaoke = this; // accès pour les tests automatisés
     el.addEventListener('click', (e) => this.click(e));
     el.addEventListener('input', (e) => this.input(e));
+    // Pause, lecture, saut : l'instru suit tout de suite
+    // Écran verrouillé / autre app : le lecteur natif reprendrait le morceau d'origine par-dessus l'instru → pause
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.open && this.screen === 'sing' && this.stems) { this.api.engine.stemsStop(); this.api.audio.pause(); }
+    });
+    for (const ev of ['play', 'playing', 'pause', 'seeking', 'seeked']) api.audio.addEventListener?.(ev, () => { if (this.open && this.screen === 'sing') this.sync(true); });
   }
 
   save() { try { localStorage.setItem(STORE, JSON.stringify(this.S)); } catch { /* stockage indisponible */ } }
@@ -136,8 +155,15 @@ export class KaraokeView {
     if (r) {
       const k = r.dataset.kkRange, v = Number(r.value) / 100;
       this.S[k] = v; this.save();
-      this.api.engine.setMic({ [k]: v });
       const out = r.parentElement.querySelector('em'); if (out) out.textContent = Math.round(v * 100);
+      if (k === 'voice') {
+        this.applyVoice();
+        this.el.querySelectorAll('[data-kk-mode]').forEach((x) => { const on = Number(x.dataset.kkMode) === v; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+        return;
+      }
+      this.api.engine.setMic({ [k]: v });
+      // Sans retour casque, ta voix n'est pas jouée (sinon larsen sur le haut-parleur) : elle va dans l'enregistrement
+      if (!this.S.monitor && !this.hintMon) { this.hintMon = true; this.api.toast(this.api.engine.mic ? 'Pour entendre ta voix, branche des écouteurs et active « M’entendre dans le casque »' : 'Touche le bouton rouge pour activer le micro'); }
     }
   }
 
@@ -146,7 +172,7 @@ export class KaraokeView {
     if (!b) return;
     if (b.dataset.kkTab) { this.tab = b.dataset.kkTab; this.renderHome(); return; }
     if (b.dataset.kkSing) { this.openSing(b.dataset.kkSing); return; }
-    if (b.dataset.kkMode) { this.S.mode = b.dataset.kkMode; this.save(); this.applyMode(); this.renderSing(); return; }
+    if (b.dataset.kkMode) { this.S.voice = Number(b.dataset.kkMode); this.save(); this.applyVoice(); this.renderSing(); return; }
     if (b.dataset.kkMenu) { this.menuAction(b.dataset.kkMenu); return; }
     const a = b.dataset.kk;
     if (a === 'close') { this.api.close(); return; }
@@ -177,7 +203,8 @@ export class KaraokeView {
     // La préparation enregistrée existe-t-elle encore ?
     if (this.ready(id)) {
       const c = await caches.open(CACHE).catch(() => null);
-      const hit = c && await c.match(keyOf(id, 'instru.wav'));
+      // Préparations d'avant la v69 : pas de voix séparée gardée → on refait (curseur voix + paroles sur la voix)
+      const hit = c && await c.match(keyOf(id, 'instru.wav')) && await c.match(keyOf(id, 'vocal.wav'));
       if (!hit) { delete this.S.ready[id]; this.save(); }
     }
     this.renderSing();
@@ -200,16 +227,26 @@ export class KaraokeView {
     const lyr = () => t.lyrics && /\[\d+:\d+/.test(t.lyrics);
     if (lyr()) p.lyrics = 'done';
     this.renderSing();
+    let vocal16 = null;
     if (p.voice === 'todo') {
       p.voice = 'run'; this.renderSing();
-      try { await this.separate(t, p); p.voice = 'done'; this.applyMode(); } catch (e) { p.voice = 'err'; p.err = e.message || String(e); }
+      try { vocal16 = await this.separate(t, p); p.voice = 'done'; } catch (e) { p.voice = 'err'; p.err = e.message || String(e); }
       if (this.prep !== p) return;
       this.renderSing();
     }
+    // Paroles reconnues avant la v69 (sur le mix, sans minutage des mots) : refaites sur la voix séparée
+    const oldAuto = t.lyricsAuto && !t.lyricsAuto.segments?.some((g) => g.words?.length);
+    if (oldAuto && p.voice === 'done') { p.lyrics = 'todo'; t.lyricsAuto = null; t.lyrics = ''; }
     if (p.lyrics === 'todo' && !(t.lyrics && !t.lyricsAuto)) {
       p.lyrics = 'run'; this.renderSing();
       const tx = this.api.tx;
-      tx.start(t, { model: t.lyricsAuto?.model || this.api.txModel() || 'precise' });
+      if (!vocal16 && p.voice === 'done') vocal16 = await this.loadVocal16(t.id);
+      // Pendant la reconnaissance, l'instru et la voix sortent de la mémoire (le modèle de paroles est gros)
+      this.api.engine.stemsClear?.(); this.stems = null;
+      // Modèle Précis : sur du chant, le Rapide perd la plupart des mots (mesuré). Repli automatique sur le Rapide
+      // si Précis a déjà fait fermer l'app sur cet appareil (voir LyricsTranscriber.start).
+      tx.start(t, { model: 'precise', pcm: vocal16 || undefined, fresh: !!vocal16, vocal: !!vocal16, winLen: vocal16 ? 15 : 0 });
+      vocal16 = null;
       await new Promise((ok) => {
         const tick = () => {
           if (this.prep !== p) { ok(); return; }
@@ -226,6 +263,18 @@ export class KaraokeView {
       p.lyrics = lyr() ? 'done' : 'err';
       this.renderSing();
     }
+    if (p.voice === 'done') this.applyMode();
+  }
+
+  /** Voix séparée enregistrée → 16 kHz pour la reconnaissance des paroles. */
+  async loadVocal16(id) {
+    try {
+      const r = await (await caches.open(CACHE)).match(keyOf(id, 'vocal.wav'));
+      if (!r) return null;
+      const off = new OfflineAudioContext(1, 1, 22050);
+      const b = wavToBuffer(off, await r.arrayBuffer());
+      return await vocalToPcm16k(b.getChannelData(0), b.sampleRate);
+    } catch { return null; }
   }
 
   async separate(t, p) {
@@ -258,19 +307,22 @@ export class KaraokeView {
     });
     p.step = 'save'; this.updatePrep();
     const c = await caches.open(CACHE);
+    const voc = half(res.vocal);
     await c.put(keyOf(t.id, 'instru.wav'), new Response(wavBlob(res.instru, sr), { headers: { 'Content-Type': 'audio/wav' } }));
+    await c.put(keyOf(t.id, 'vocal.wav'), new Response(wavBlob([voc], sr / 2), { headers: { 'Content-Type': 'audio/wav' } }));
     const pb = new Float32Array(res.pitch.length + 1); pb[0] = res.hop; pb.set(res.pitch, 1);
     await c.put(keyOf(t.id, 'pitch.bin'), new Response(pb.buffer));
     this.pitch = { hop: res.hop, f0: pb.subarray(1) };
     this.S.ready[t.id] = Date.now(); this.save();
+    return vocalToPcm16k(voc, sr / 2); // pour les paroles, sans relire le fichier
   }
 
   prepText() {
     const p = this.prep; if (!p) return null;
     const mo = (x) => Math.round(x / 1e6);
     let voice;
-    if (p.voice === 'done') voice = ['ok', 'Voix retirée'];
-    else if (p.voice === 'err') voice = ['err', `Retrait de la voix impossible : ${p.err}. Elle sera effacée en direct.`];
+    if (p.voice === 'done') voice = ['ok', 'Voix séparée'];
+    else if (p.voice === 'err') voice = ['err', `Séparation de la voix impossible : ${p.err}. Elle sera atténuée en direct (moins propre).`];
     else if (p.voice === 'todo') voice = ['', 'Retrait de la voix'];
     else {
       const f = Object.values(p.files || {}); const a = f.reduce((n, [x]) => n + x, 0), b = f.reduce((n, [, y]) => n + y, 0);
@@ -298,7 +350,7 @@ export class KaraokeView {
   renderSing() {
     if (this.screen !== 'sing' || !this.track) return;
     const { I, esc, artFor } = this.api, t = this.track;
-    const modes = [['clean', 'Sans la voix'], ['guide', 'Voix guide'], ['orig', 'Original']];
+    const v = this.S.voice;
     const waiting = this.preparing && !this.skipWait;
     const r = this.prepText();
     const micOn = !!this.api.engine.mic;
@@ -310,7 +362,8 @@ export class KaraokeView {
           <div class="kk-mid"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small></div>
           <button class="kk-cb" data-kk="more" aria-label="Plus d’options">${I.dots}</button>
           <div class="kk-menu" hidden><button data-kk-menu="edit">Corriger les paroles</button><button data-kk-menu="redo">Refaire le retrait de la voix</button><button data-kk-menu="drop">Supprimer la préparation de ce titre</button></div></header>
-        <div class="kk-seg" role="radiogroup" aria-label="Voix du titre">${modes.map(([k, l]) => `<button role="radio" aria-checked="${k === this.S.mode}" class="${k === this.S.mode ? 'on' : ''}" data-kk-mode="${k}">${l}</button>`).join('')}</div>
+        <div class="kk-seg" role="radiogroup" aria-label="Voix du titre">${PRESETS.map(([k, l]) => `<button role="radio" aria-checked="${k === v}" class="${k === v ? 'on' : ''}" data-kk-mode="${k}">${l}</button>`).join('')}</div>
+        <label class="kk-sl kk-vo"><span>Voix originale</span><input type="range" min="0" max="100" value="${Math.round(v * 100)}" data-kk-range="voice" aria-label="Volume de la voix originale"><em>${Math.round(v * 100)}</em></label>
         <div class="kk-lyr">${waiting && r ? `
           <div class="kk-prep">
             <p class="kk-prep-t">SIMBA prépare ce titre</p>
@@ -338,46 +391,59 @@ export class KaraokeView {
     this.lastLine = null;
   }
 
-  /** Source et étage d'effacement selon le mode (et la préparation disponible). */
+  /**
+   * Voix séparée prête : instru + voix jouées par le moteur (le lecteur reste l'horloge, rendu muet).
+   * Sinon : morceau d'origine, voix atténuée en direct (centre du mix) selon le curseur.
+   */
   async applyMode() {
     const t = this.track; if (!t) return;
     const { engine } = this.api;
-    const mode = this.S.mode;
-    if (mode === 'clean' && this.ready(t.id)) {
-      if (!this.instruUrl) {
-        const c = await caches.open(CACHE), r = await c.match(keyOf(t.id, 'instru.wav'));
-        if (r) this.instruUrl = URL.createObjectURL(await r.blob());
-      }
-      if (this.instruUrl) { this.swap(this.instruUrl); engine.setKaraoke({ remove: false }); return; }
+    if (this.ready(t.id) && !this.stems && !this.loadingStems && !this.prepBusy()) {
+      this.loadingStems = true;
+      try {
+        engine.ensure?.();
+        const c = await caches.open(CACHE);
+        const [ri, rv] = await Promise.all([c.match(keyOf(t.id, 'instru.wav')), c.match(keyOf(t.id, 'vocal.wav'))]);
+        if (ri && rv && this.track === t && engine.ctx) {
+          const instru = wavToBuffer(engine.ctx, await ri.arrayBuffer()), vocal = wavToBuffer(engine.ctx, await rv.arrayBuffer());
+          if (this.track === t) { engine.karaokeStems(instru, vocal); this.stems = t.id; }
+        }
+      } catch (e) { this.api.toast(`Instru indisponible (${e.message || e}) : voix atténuée en direct`); }
+      this.loadingStems = false;
     }
-    this.swap(this.api.objectUrl());
-    engine.setKaraoke(mode === 'orig' ? { remove: false } : { remove: true, guide: mode === 'guide' ? 0.4 : 0 });
+    this.applyVoice();
+    this.sync(true);
   }
 
-  /** Change la source du lecteur (même lecteur, même moteur) en gardant la position et l'état lecture / pause. */
-  swap(url) {
-    const a = this.api.audio;
-    if (!url || a.src === url) return;
-    const at = a.currentTime || 0, playing = !a.paused;
-    a.src = url;
-    a.addEventListener('loadedmetadata', () => { try { a.currentTime = at; } catch { /* trop tôt */ } if (playing) this.api.play(); }, { once: true });
+  prepBusy() { const p = this.prep; return !!p && (p.voice === 'run' || p.lyrics === 'run'); }
+
+  applyVoice() {
+    const { engine } = this.api, v = this.S.voice;
+    if (this.stems) { engine.setKaraoke({ mute: true }); engine.stemsVoice(v); }
+    else engine.setKaraoke(v >= 0.99 ? { remove: false } : { remove: true, guide: v });
+  }
+
+  /** Cale l'instru et la voix sur le lecteur (lecture, pause, saut, dérive). */
+  sync(force) {
+    if (!this.stems) return;
+    const a = this.api.audio, now = performance.now();
+    if (!force && now - (this.lastSync || 0) < 200) return;
+    this.lastSync = now;
+    this.api.engine.stemsSync(a.currentTime || 0, !a.paused && !a.seeking);
   }
 
   togglePlay() {
     const a = this.api.audio;
     if (a.paused) { if (!this.started) { this.started = true; this.applyMode(); } this.api.play(); } else a.pause();
+    this.sync(true);
   }
 
   endSession() {
     this.stopLoop(); this.stopReplay();
     if (this.recording) this.stopRec(true);
     this.api.engine.micOff?.();
-    if (this.track) {
-      const back = this.api.objectUrl();
-      if (this.api.audio.src !== back && this.api.current()?.id === this.track.id) this.swap(back);
-    }
+    this.api.engine.stemsClear?.(); this.stems = null; // mémoire de l'instru libérée
     this.api.engine.setKaraoke?.({ remove: false });
-    if (this.instruUrl) { setTimeout((u) => URL.revokeObjectURL(u), 3000, this.instruUrl); this.instruUrl = null; }
     this.prep = null; this.started = false;
   }
 
@@ -387,10 +453,9 @@ export class KaraokeView {
     if (k === 'edit') { this.api.editTrack(t.id); return; }
     if (k === 'drop' || k === 'redo') {
       const c = await caches.open(CACHE);
-      await c.delete(keyOf(t.id, 'instru.wav')); await c.delete(keyOf(t.id, 'pitch.bin'));
+      for (const f of ['instru.wav', 'vocal.wav', 'pitch.bin']) await c.delete(keyOf(t.id, f));
       delete this.S.ready[t.id]; this.save(); this.pitch = null;
-      if (this.instruUrl) { URL.revokeObjectURL(this.instruUrl); this.instruUrl = null; }
-      this.swap(this.api.objectUrl()); this.applyMode();
+      this.api.engine.stemsClear?.(); this.stems = null; this.applyMode();
       if (k === 'redo') this.prepare(t); else { this.api.toast('Préparation supprimée'); this.renderSing(); }
     }
   }
@@ -411,6 +476,7 @@ export class KaraokeView {
     const t2 = q('t2'); if (t2) t2.textContent = `-${fmt(dur - now)}`;
     const pp = this.el.querySelector('[data-kk="play"]');
     if (pp && pp.dataset.p !== String(a.paused)) { pp.dataset.p = String(a.paused); pp.innerHTML = a.paused ? this.api.I.play : this.api.I.pause; }
+    this.sync();
     this.drawLyrics(now);
     this.drawLevel();
   }

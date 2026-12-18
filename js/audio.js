@@ -290,11 +290,53 @@ export class Engine {
   }
 
   /** remove : effacer la voix en direct ; guide : part du morceau d'origine gardée (0 à 1). */
-  setKaraoke({ remove = false, guide = 0 } = {}) {
+  setKaraoke({ remove = false, guide = 0, mute = false } = {}) {
     if (!this.ctx || !this.kDry) return;
-    this.set(this.kDry.gain, remove ? guide : 1, 0.06);
-    this.set(this.kWet.gain, remove ? 1 - guide : 0, 0.06);
+    // mute : le lecteur ne sert que d'horloge (instru et voix séparées jouées par le moteur)
+    this.set(this.kDry.gain, mute ? 0 : remove ? guide : 1, 0.06);
+    this.set(this.kWet.gain, mute ? 0 : remove ? 1 - guide : 0, 0.06);
   }
+
+  /**
+   * Instru et voix séparées jouées dans le moteur, calées sur le lecteur (qui reste l'horloge et la source pour l'écran
+   * verrouillé) : pas de changement de fichier, donc pas d'erreur de format ni de coupure. Le lecteur est rendu muet
+   * par l'étage karaoké ; l'égaliseur et le mastering s'appliquent comme d'habitude.
+   */
+  karaokeStems(instru, vocal) {
+    const ctx = this.ctx; if (!ctx) return;
+    this.stemsStop();
+    if (!this.kStem) {
+      this.kStem = { iG: ctx.createGain(), vG: ctx.createGain() };
+      this.kStem.iG.connect(this.kOut); this.kStem.vG.connect(this.kOut);
+      this.kStem.vG.gain.value = 0;
+    }
+    this.kStem.instru = instru; this.kStem.vocal = vocal;
+  }
+
+  /** Voix originale par-dessus l'instru (0 à 1). */
+  stemsVoice(v) { if (this.kStem) this.set(this.kStem.vG.gain, v, 0.05); }
+
+  /** (Re)lance l'instru et la voix à la position du lecteur ; recale si l'écart dépasse 120 ms (saut, reprise). */
+  stemsSync(pos, playing) {
+    const k = this.kStem, ctx = this.ctx; if (!k?.instru || !ctx) return;
+    if (!playing) { this.stemsStop(); return; }
+    if (k.src && Math.abs(this.stemsPos() - pos) < 0.12) return; // currentTime du lecteur bouge par à-coups
+    this.stemsStop();
+    const when = ctx.currentTime + 0.02, at = Math.max(0, pos + 0.02); // le lecteur aura avancé d'autant
+    const mk = (buf, g) => { if (!buf || at >= buf.duration) return null; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(g); s.start(when, at); return s; };
+    k.src = mk(k.instru, k.iG); k.vsrc = mk(k.vocal, k.vG);
+    k.t0 = when; k.off = at;
+  }
+
+  stemsPos() { const k = this.kStem; return k?.src ? k.off + (this.ctx.currentTime - k.t0) : 0; }
+
+  stemsStop() {
+    const k = this.kStem; if (!k) return;
+    for (const s of [k.src, k.vsrc]) { try { s?.stop(); s?.disconnect(); } catch { /* déjà arrêté */ } }
+    k.src = k.vsrc = null;
+  }
+
+  stemsClear() { this.stemsStop(); if (this.kStem) { this.kStem.instru = this.kStem.vocal = null; } }
 
   /** Micro (même moteur, pas de 2e contexte) : niveau, écho, retour casque ; branché à l'enregistrement si demandé. */
   async micOn() {

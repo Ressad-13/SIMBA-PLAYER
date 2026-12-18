@@ -83,7 +83,8 @@ const engine = new Engine(fxAudio);
 // Arrière-plan, ou traitement désactivé dans les réglages : lecteur natif (s'applique tout de suite)
 // Lecteur natif aussi quand iOS a suspendu le moteur audio SIMBA (changement d'écouteurs, interruption)
 let engineDown = false;
-audio.wantsNative = () => (document.hidden || !prefs.processing || engineDown) && engine.active;
+let karaokeOn = false; // le karaoké a besoin du moteur SIMBA, même si le traitement audio est désactivé
+audio.wantsNative = () => (document.hidden || (!prefs.processing && !karaokeOn) || engineDown) && engine.active;
 audio.useMirror = () => engine.active;
 engine.onState = (st) => {
   if (engine.refreshing) return; // redémarrage volontaire de la sortie (changement d'écouteurs)
@@ -620,7 +621,10 @@ function openOverlay(name) {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
   if (name === 'player') { renderPlayer(); startPlayerFx(); }
   if (name === 'dance' && overlayStack.includes('player')) stopPlayerFx();   // une seule scène 3D à la fois
-  if (name === 'karaoke') { engine.ensure(); if (overlayStack.includes('player')) stopPlayerFx(); }
+  if (name === 'karaoke') {
+    karaokeOn = true; engine.enabled = true; engine.ensure(); audio.sync();
+    if (overlayStack.includes('player')) stopPlayerFx();
+  }
   views[name]?.show();
 }
 function closeOverlay() {
@@ -630,6 +634,7 @@ function closeOverlay() {
   el.classList.remove('in');
   views[name]?.hide();
   if (name === 'player') stopPlayerFx();
+  if (name === 'karaoke') { karaokeOn = false; engine.enabled = prefs.processing || engine.active; audio.sync(); }
   setTimeout(() => { if (!el.classList.contains('in')) el.hidden = true; }, prefs.animations ? 360 : 0);
   if (overlayStack.at(-1) === 'intelligence') views.intelligence.render();
   if (overlayStack.at(-1) === 'player') { renderPlayer(); if (name === 'dance' || name === 'karaoke') startPlayerFx(); }

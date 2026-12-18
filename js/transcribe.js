@@ -4,8 +4,9 @@
 // seul le modèle de reconnaissance est téléchargé, une fois.
 
 export const TX_MODELS = {
-  precise: { id: 'onnx-community/whisper-small', label: 'Précis', size: 249 },
-  fast: { id: 'onnx-community/whisper-base', label: 'Rapide', size: 77 },
+  // Variantes « timestamped » : même taille, mais minutage de chaque mot (paroles calées mot par mot)
+  precise: { id: 'onnx-community/whisper-small_timestamped', label: 'Précis', size: 249 },
+  fast: { id: 'onnx-community/whisper-base_timestamped', label: 'Rapide', size: 77 },
 };
 
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}`;
@@ -21,12 +22,15 @@ export function segmentsToLrc(segs) {
       if (g.s < prev.e + 1 && (norm(prev.text) === norm(g.text) || norm(prev.text).endsWith(norm(g.text)))) continue;
       // Phrase coupée entre deux passages : on la recolle
       if (!/[.!?…,;:]$/.test(prev.text) && g.s - prev.e < 0.8 && /^\p{Ll}/u.test(g.text) && prev.text.length + g.text.length < 70) {
-        prev.text = `${prev.text} ${g.text}`; prev.e = g.e; continue;
+        prev.text = `${prev.text} ${g.text}`; prev.e = g.e;
+        if (prev.words || g.words) prev.words = [...(prev.words || []), ...(g.words || [])];
+        continue;
       }
     }
     out.push(g);
   }
-  return out.map((g) => `[${fmt(g.s)}] ${g.text}`).join('\n');
+  // Mots minutés : LRC enrichi « [mm:ss.xx] <mm:ss.xx>mot <mm:ss.xx>mot » (karaoké mot par mot)
+  return out.map((g) => `[${fmt(g.s)}] ${g.words?.length ? g.words.map((w) => `<${fmt(w.t)}>${w.text}`).join(' ') : g.text}`).join('\n');
 }
 
 /* ---------- Son du titre → 16 kHz mono ---------- */
@@ -104,6 +108,17 @@ async function toPcm16k(blob, name = '') {
   return pcm;
 }
 
+/** Voix séparée (mono 44,1 kHz, karaoké) → 16 kHz normalisé pour la reconnaissance : sans l'instru, moins de mots perdus. */
+export async function vocalToPcm16k(vocal, rate = 44100) {
+  const off = new OfflineAudioContext(1, Math.ceil((vocal.length / rate) * 16000), 16000);
+  const b = off.createBuffer(1, vocal.length, rate); b.copyToChannel(vocal, 0);
+  const node = off.createBufferSource(); node.buffer = b; node.connect(off.destination); node.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  let peak = 0; for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  if (peak > 0) for (let i = 0; i < pcm.length; i++) pcm[i] /= peak;
+  return pcm;
+}
+
 /* ---------- Garde mémoire (iPhone) ----------
    Safari ferme l'app quand un gros modèle dépasse la mémoire permise : la page repart de zéro, sans erreur.
    On note « travail lourd en cours » avant de charger un modèle et on l'efface à la fin ; si la note est
@@ -148,10 +163,14 @@ export class LyricsTranscriber {
   }
 
   /** Lance (ou reprend) la reconnaissance des paroles de ce titre à partir de la position de lecture. */
-  async start(track, { model = 'precise', language = 'auto' } = {}) {
+  async start(track, opts = {}) {
+    let { model = 'precise' } = opts;
+    const { language = 'auto' } = opts;
     if (this.job?.track === track && this.busy) return;
     this.stop(true);
-    const auto = track.lyricsAuto || {};
+    // fresh : on repart de zéro (ex. karaoké : paroles refaites sur la voix séparée)
+    const auto = (!opts.fresh && track.lyricsAuto) || {};
+    this.winLen = opts.winLen || 0;
     const job = this.job = {
       track, status: 'prepare', lang: auto.lang || null, model,
       segments: [...(auto.segments || [])], covered: [...(auto.covered || [])],
@@ -166,10 +185,10 @@ export class LyricsTranscriber {
       heavyStart(`tx-${model}`);
       await this.call('load', { model: TX_MODELS[model]?.id || TX_MODELS.precise.id }, 'ready', job);
       job.status = 'decode'; this.changed();
-      const pcm = await toPcm16k(track.blob, track.name);
+      const pcm = opts.pcm || await toPcm16k(track.blob, track.name);
       if (this.job !== job) return;
       job.duration = pcm.length / 16000;
-      await this.call('audio', { pcm, language: job.lang || language }, 'audio-ok', job, [pcm.buffer]);
+      await this.call('audio', { pcm, language: job.lang || language, vocal: !!opts.vocal }, 'audio-ok', job, [pcm.buffer]);
       job.status = 'detect'; this.changed();
       const l = await this.call('detect', { at: this.api.position() }, 'lang', job);
       job.lang = l.code;
@@ -212,7 +231,7 @@ export class LyricsTranscriber {
     j.cursor = start;
     // Juste à la position de lecture : passage court (12 s) pour que les lignes arrivent vite ;
     // en avance sur la lecture : passages de 30 s (plus de contexte, plus juste).
-    const len = start - this.api.position() < 4 ? 12 : 30;
+    const len = start - this.api.position() < 4 ? 12 : (this.winLen || 30);
     this.worker.postMessage({ type: 'window', id: j.token.description, start, len });
   }
 
