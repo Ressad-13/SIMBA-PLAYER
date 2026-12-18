@@ -161,7 +161,7 @@ function groupWords(chunks) {
   const lines = [];
   let cur = null;
   for (const c of chunks) {
-    const text = c.text.trim();
+    const text = c.text.replace(/[♪♫]/g, '').trim(); // notes de musique ajoutées par le modèle
     if (!text) continue;
     let s = c.timestamp[0] ?? 0;
     const e = c.timestamp[1] ?? s + 0.3;
