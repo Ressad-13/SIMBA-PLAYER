@@ -47,10 +47,20 @@
   <div class="card">
     <label class="b">2. Modèle</label>
     <div class="seg" id="model">
-      <button data-m="onnx-community/whisper-tiny" data-cpu="41" data-gpu="120">Petit<small>41 Mo · rapide</small></button>
-      <button data-m="onnx-community/whisper-base" data-cpu="77" data-gpu="206" class="on">Moyen<small>77 Mo · conseillé</small></button>
-      <button data-m="onnx-community/whisper-small" data-cpu="249" data-gpu="586">Grand<small>249 Mo · lent</small></button>
+      <button data-m="onnx-community/whisper-tiny" data-cpu="41" data-gpu="120">Petit<small>41 Mo · très rapide</small></button>
+      <button data-m="onnx-community/whisper-base" data-cpu="77" data-gpu="206">Moyen<small>77 Mo · rapide</small></button>
+      <button data-m="onnx-community/whisper-small" data-cpu="249" data-gpu="586" class="on">Grand<small>249 Mo · plus juste</small></button>
     </div>
+    <label class="b" style="margin-top:14px">Langue</label>
+    <select id="lang" style="width:100%;padding:10px;border-radius:12px;background:#1c1e28;color:var(--fg);border:1px solid var(--line);font:inherit">
+      <option value="auto" selected>Détection automatique</option>
+      <option value="french">Français</option><option value="english">Anglais</option><option value="spanish">Espagnol</option>
+      <option value="arabic">Arabe</option><option value="portuguese">Portugais</option><option value="italian">Italien</option>
+      <option value="german">Allemand</option><option value="dutch">Néerlandais</option><option value="turkish">Turc</option>
+      <option value="russian">Russe</option><option value="japanese">Japonais</option><option value="korean">Coréen</option>
+      <option value="chinese">Chinois</option><option value="hindi">Hindi</option><option value="swahili">Swahili</option>
+      <option value="lingala">Lingala</option><option value="yoruba">Yoruba</option><option value="wolof">Wolof (expérimental)</option>
+    </select>
     <label class="b" style="margin-top:14px">3. Durée</label>
     <div class="seg" id="len">
       <button data-l="60" class="on">1 minute<small>pour tester vite</small></button>
@@ -75,13 +85,13 @@
     <div class="lines" id="lines"></div>
   </div>
 
-  <p class="note">Bon à savoir : la reconnaissance est faite pour la parole. Sur du rap avec instru forte, flow rapide, argot ou autotune, il y aura des erreurs. Le grand modèle est plus juste mais plus lent et plus lourd.</p>
+  <p class="note">Bon à savoir : la reconnaissance est faite pour la parole. Sur du chant avec une instru forte, un débit rapide, de l'argot ou de l'autotune, il y aura des erreurs, quelle que soit la langue. Le grand modèle en fait environ deux fois moins que le moyen, mais il est plus lent et plus lourd.</p>
 </main>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const pick = (box) => box.querySelector('.on').dataset;
-const sizes = () => $('model').querySelectorAll('button').forEach((b) => { b.querySelector('small').textContent = `${$('gpu').checked ? b.dataset.gpu : b.dataset.cpu} Mo · ${{ 'onnx-community/whisper-tiny': 'rapide', 'onnx-community/whisper-base': 'conseillé', 'onnx-community/whisper-small': 'lent' }[b.dataset.m]}`; });
+const sizes = () => $('model').querySelectorAll('button').forEach((b) => { b.querySelector('small').textContent = `${$('gpu').checked ? b.dataset.gpu : b.dataset.cpu} Mo · ${{ 'onnx-community/whisper-tiny': 'très rapide', 'onnx-community/whisper-base': 'rapide', 'onnx-community/whisper-small': 'plus juste' }[b.dataset.m]}`; });
 document.addEventListener('change', (e) => { if (e.target.id === 'gpu') sizes(); });
 for (const box of [$('model'), $('len')]) box.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -181,9 +191,10 @@ async function prepare(f, maxSec, voice) {
 }
 
 const worker = new Worker('paroles-worker.js', { type: 'module' });
-let started = 0, tick = 0, dl = new Map();
+let started = 0, tick = 0, dl = new Map(), detected = '';
 worker.onmessage = ({ data: m }) => {
   if (m.type === 'status') $('status').textContent = m.text;
+  if (m.type === 'lang') { let n = m.code; try { n = new Intl.DisplayNames(['fr'], { type: 'language' }).of(m.code); } catch { /* code brut */ } detected = n; }
   if (m.type === 'dl') {
     dl.set(m.file, [m.loaded, m.total]);
     let a = 0, b = 0; for (const [x, y] of dl.values()) { a += x; b += y; }
@@ -197,7 +208,7 @@ worker.onmessage = ({ data: m }) => {
     const lines = m.chunks.filter((c) => c.text.trim());
     lrc = lines.map((c) => `[${fmt(c.timestamp[0] || 0)}] ${c.text.trim()}`).join('\n');
     $('lines').innerHTML = lines.map((c, i) => `<p data-t="${c.timestamp[0] || 0}"><b>${fmt(c.timestamp[0] || 0)}</b><span>${c.text.trim().replace(/</g, '&lt;')}</span></p>`).join('') || '<p>Aucune parole reconnue.</p>';
-    $('stats').textContent = `${lines.length} lignes · calcul en ${m.seconds.toFixed(0)} s pour ${durSec.toFixed(0)} s de musique · ${m.device === 'webgpu' ? 'puce graphique' : 'processeur'}`;
+    $('stats').textContent = `${lines.length} lignes · calcul en ${m.seconds.toFixed(0)} s pour ${durSec.toFixed(0)} s de musique · ${m.device === 'webgpu' ? 'puce graphique' : 'processeur'}${detected ? ` · langue détectée : ${detected}` : ''}`;
     $('res').hidden = false; $('live').textContent = '';
     $('status').textContent = 'Terminé. Lance la lecture pour vérifier la synchronisation.';
     $('go').disabled = false;
@@ -206,7 +217,7 @@ worker.onmessage = ({ data: m }) => {
 let durSec = 0;
 $('go').addEventListener('click', async () => {
   if (!file) return;
-  $('go').disabled = true; $('res').hidden = true; $('live').textContent = ''; dl = new Map();
+  detected = ''; $('go').disabled = true; $('res').hidden = true; $('live').textContent = ''; dl = new Map();
   $('status').textContent = 'Préparation du son…';
   try {
     const { pcm, dur } = await prepare(file, Number(pick($('len')).l), $('voice').checked);
@@ -214,7 +225,7 @@ $('go').addEventListener('click', async () => {
     $('player').src = URL.createObjectURL(file);
     started = performance.now();
     tick = setInterval(() => { if ($('prog').hidden) $('status').textContent = `Écoute du morceau… ${((performance.now() - started) / 1000).toFixed(0)} s`; }, 1000);
-    worker.postMessage({ type: 'run', model: pick($('model')).m, audio: pcm, language: 'french', gpu: $('gpu').checked }, [pcm.buffer]);
+    worker.postMessage({ type: 'run', model: new URLSearchParams(location.search).get('model') || pick($('model')).m, audio: pcm, language: $('lang').value, gpu: $('gpu').checked }, [pcm.buffer]);
   } catch (e) {
     $('status').innerHTML = `<span class="err">Impossible de lire ce fichier (${e?.message || e}).</span>`; $('go').disabled = false;
   }
