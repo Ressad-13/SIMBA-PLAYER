@@ -10,7 +10,7 @@ import { STUDIO_PANELS } from './tools.js';
 
 const KEY = 'simba:prefs';
 export const VERSION = '1.0.0';
-export const BUILD = '63 · démarrage sans connexion'; // à faire évoluer avec le cache du service worker
+export const BUILD = '64 · paroles reconnues par le lecteur'; // à faire évoluer avec le cache du service worker
 
 // Vignettes : l'illustration de la maquette, teintée par thème.
 export const THEMES = {
@@ -43,6 +43,7 @@ const DEFAULTS = {
   lyricsSize: 'm',    // s | m | l
   lyricsAlign: 'center', // left | center
   karaoke: true,      // surlignage mot par mot quand le fichier le permet
+  txModel: 'precise', // paroles reconnues par l'app : precise (249 Mo) | fast (77 Mo)
   // SIMBA Studio
   gestures: { swipeTrack: true, doubleTap: 'favorite', longPress: 'lyrics', swipeUp: 'queue' },
   wake: { on: false, time: '07:30', src: 'mix' },

@@ -10,6 +10,7 @@ import { prefs, applyPrefs, SettingsView, THEMES } from './settings.js';
 import { GenreDetector, IntelligenceView, EqView } from './sound.js';
 import { NowPlaying } from './nowplaying.js';
 import { parseLyrics, lineAt, matchLyricsFile } from './lyrics.js';
+import { LyricsTranscriber, TX_MODELS, segmentsToLrc } from './transcribe.js';
 import { openRecap } from './recap.js';
 import { ExperienceView } from './experience.js';
 import { DualAudio, claimPlaybackSession, bgLog } from './player.js';
@@ -220,7 +221,7 @@ const mastering = new Mastering({
   engine,
   getTrack: () => current(),
   genreProfile: (t) => giq.resolve(t),
-  save: (t) => saveTrack(t),
+  save: (t, now) => (now ? putTrack(t) : saveTrack(t)),
   onMeter: (m) => { soundStudio?.meter(m); si?.onMeter(m); },
 });
 // Analyse de mastering avant lecture (une à la fois, en tâche de fond)
@@ -280,7 +281,7 @@ function trackGainFor(t) {
 
 /* ---------- SIMBA DJ Engine : analyse (BPM, niveau sonore, empreinte) en tâche de fond ---------- */
 const analyzer = new Analyzer({
-  save: (t) => saveTrack(t),
+  save: (t, now) => (now ? putTrack(t) : saveTrack(t)),
   onProgress: (done, total, t) => {
     if (t.id === state.currentId) { engine.setTrackGain(trackGainFor(t)); if (overlayStack.includes('player')) renderPlayer(); }
     toolsView?.refresh('analysis');
@@ -1225,6 +1226,11 @@ function editTrack(id) {
       t.artist = f.get('artist').trim() || 'Artiste inconnu';
       t.album = f.get('album').trim();
       t.genre = f.get('genre').trim();
+      if (f.get('lyrics') !== t.lyrics) {
+        // Paroles corrigées à la main : elles deviennent les tiennes (la reconnaissance ne les touchera plus)
+        if (tx.job?.track.id === t.id) tx.stop(true);
+        delete t.lyricsAuto;
+      }
       t.lyrics = f.get('lyrics');
       t.lyricsOffset = Math.max(-30, Math.min(30, Number(f.get('lyricsOffset')) || 0));
       if (newArt !== undefined) { t.art = newArt; dropArt(t.id); }
@@ -1663,8 +1669,49 @@ let lyricsActive = -1;
 let lyricsUserScroll = 0;
 const lyricsBox = $('npLyrics');
 
+/* ---------- Paroles reconnues par l'app (sur l'appareil, toutes les langues) ---------- */
+const tx = new LyricsTranscriber({
+  save: (t, now) => (now ? putTrack(t) : saveTrack(t)),
+  position: () => (tx.job && tx.job.track.id === state.currentId ? audio.currentTime : 0),
+  onChange: (j) => {
+    if (!lyricsOn || !j || j.track.id !== state.currentId) return;
+    const keep = lyricsBox.scrollTop;
+    lyricsFor = null; renderLyrics();
+    if (Date.now() - lyricsUserScroll < 3500) lyricsBox.scrollTop = keep;
+  },
+});
+audio.addEventListener('seeked', () => tx.seek());
+const langName = (c) => { try { return new Intl.DisplayNames(['fr'], { type: 'language' }).of(c); } catch { return c; } };
+/** Bandeau d'état de la reconnaissance (au-dessus des paroles). */
+function txBanner(t) {
+  const j = tx.job && tx.job.track.id === t.id ? tx.job : null;
+  const a = t.lyricsAuto;
+  if (!j && !a) return '';
+  const st = j ? j.status : a.done ? 'done' : 'stopped';
+  const lang = (j?.lang || a?.lang) ? ` · ${langName(j?.lang || a?.lang)}` : '';
+  const cov = (j?.covered || a?.covered || []).reduce((n, [x, y]) => n + (y - x), 0);
+  const dur = j?.duration || t.duration || 0;
+  const pct = dur ? Math.min(100, Math.round((cov / dur) * 100)) : 0;
+  const txt = {
+    prepare: 'Préparation…',
+    model: j?.dl ? `Chargement du modèle : ${Math.round(j.dl.loaded / 1e6)} / ${Math.round(j.dl.total / 1e6)} Mo (téléchargé une seule fois)` : 'Chargement du modèle…',
+    decode: 'Lecture du fichier…',
+    detect: 'Reconnaissance de la langue…',
+    listen: `Écoute en cours${lang} · ${pct} % du titre`,
+    done: `Paroles reconnues par SIMBA${lang} · peuvent contenir des erreurs`,
+    stopped: `Reconnaissance en pause${lang} · ${pct} % du titre`,
+    error: `La reconnaissance a échoué : ${esc(j?.error || '')}`,
+  }[st];
+  const btn = st === 'done' ? '<button data-ly-edit>Corriger</button>'
+    : st === 'stopped' || st === 'error' ? '<button data-ly-tx>Continuer</button>'
+    : '<button data-ly-tx-stop>Arrêter</button>';
+  const busy = !['done', 'stopped', 'error'].includes(st);
+  return `<div class="ly-tx${busy ? ' busy' : ''}${st === 'error' ? ' err' : ''}"><i></i><span>${txt}</span>${btn}</div>`;
+}
+
 function renderLyrics() {
   const t = current();
+  if (t && tx.job && tx.job.track.id !== t.id && tx.busy) tx.stop(true); // autre titre : la reconnaissance se met en pause (gardée)
   $('player').classList.toggle('lyrics-on', lyricsOn);
   lyricsBox.hidden = !lyricsOn;
   $('lyricsBtn').classList.toggle('on', lyricsOn);
@@ -1674,22 +1721,35 @@ function renderLyrics() {
   lyricsFor = t?.id ?? '';
   lyricsData = t ? parseLyrics(t.lyrics) : null;
   lyricsActive = -1;
+  const banner = t ? txBanner(t) : '';
+  if (!lyricsData && banner) {
+    // Reconnaissance lancée, pas encore de ligne : on montre où elle en est
+    lyricsBox.innerHTML = `${banner}<div class="ly-empty ly-wait"><span>${I.lyrics}</span><h3>Le lecteur écoute le morceau…</h3><p>Les paroles apparaissent ici au fur et à mesure, synchronisées avec la lecture.</p></div>`;
+    return;
+  }
   if (!lyricsData) {
+
     lyricsBox.innerHTML = `
       <div class="ly-empty">
         <span>${I.lyrics}</span>
         <h3>Pas de paroles pour ce titre</h3>
-        <p>Ajoute-les en les collant, ou importe un fichier <b>.lrc</b> portant le même nom que le morceau pour les avoir synchronisées.</p>
-        ${t ? '<button class="glow-btn small" data-ly-edit>Ajouter des paroles</button>' : ''}
+        ${t ? `<button class="glow-btn small" data-ly-tx>Reconnaître les paroles</button>
+        <p class="ly-tx-sub">Le lecteur écoute le morceau et écrit les paroles pendant la lecture, dans toutes les langues. Tout se fait sur ton iPhone ; seul le modèle de reconnaissance se télécharge, une fois.</p>
+        <div class="ly-tx-models" role="radiogroup" aria-label="Modèle de reconnaissance">${Object.entries(TX_MODELS).map(([k, v]) => `<button role="radio" aria-checked="${k === prefs.txModel}" class="${(TX_MODELS[prefs.txModel] ? k === prefs.txModel : k === 'precise') ? 'on' : ''}" data-ly-txm="${k}">${v.label}<small>${v.size} Mo</small></button>`).join('')}</div>
+        <p class="ly-tx-sub">Ou ajoute-les toi-même : colle-les, ou importe un fichier <b>.lrc</b> portant le même nom que le morceau.</p>
+        <button class="glow-btn small ghost" data-ly-edit>Ajouter des paroles</button>` : ''}
       </div>`;
+
     return;
   }
   const karaoke = prefs.karaoke && lyricsData.wordSync;
   const off = Number(t.lyricsOffset) || 0;
-  lyricsBox.innerHTML = `
+  const j = tx.job && tx.job.track.id === t.id ? tx.job : null;
+  const lastT = lyricsData.lines.at(-1)?.t ?? 0;
+  lyricsBox.innerHTML = `${banner}
     ${lyricsData.synced ? `<div class="ly-tools"><button data-ly-off="-0.5" aria-label="Paroles plus tôt">−0,5 s</button><span data-ly-offv>${off ? `${off > 0 ? '+' : ''}${String(off).replace('.', ',')} s` : 'Synchro'}</span><button data-ly-off="0.5" aria-label="Paroles plus tard">+0,5 s</button></div>` : ''}
     <div class="ly-lines${lyricsData.synced ? ' synced' : ''}${karaoke ? ' karaoke' : ''}">${lyricsData.lines.map((l, i) =>
-    `<p data-li="${i}"${l.t != null ? ` data-t="${l.t}"` : ''}>${karaoke && l.words ? l.words.map((w, j) => `<span class="w" data-w="${j}">${esc(w.text)}</span>`).join('') : l.text ? esc(l.text) : '<span class="ly-gap">♪</span>'}</p>`).join('')}</div>
+    `<p data-li="${i}"${l.t != null ? ` data-t="${l.t}"` : ''}>${karaoke && l.words ? l.words.map((w, k) => `<span class="w" data-w="${k}">${esc(w.text)}</span>`).join('') : l.text ? esc(l.text) : '<span class="ly-gap">♪</span>'}</p>`).join('')}${j && j.status === 'listen' && audio.currentTime > lastT ? '<p class="ly-listen"><span class="ly-gap">♪ écoute…</span></p>' : ''}</div>
     ${lyricsData.synced ? '' : '<p class="ly-note">Paroles non synchronisées</p>'}`;
   lyricsBox.dataset.size = prefs.lyricsSize;
   lyricsBox.dataset.align = prefs.lyricsAlign;
@@ -1731,6 +1791,17 @@ function syncLyrics(force) {
 $('lyricsBtn').addEventListener('click', () => { lyricsOn = !lyricsOn; renderLyrics(); lyricsLoop(); updateVideoUI(); });
 lyricsBox.addEventListener('click', async (e) => {
   if (e.target.closest('[data-ly-edit]')) { if (state.currentId) editTrack(state.currentId); return; }
+  const txm = e.target.closest('[data-ly-txm]');
+  if (txm) { settingsView.setPref('txModel', txm.dataset.lyTxm); lyricsFor = null; renderLyrics(); return; }
+  if (e.target.closest('[data-ly-tx-stop]')) { tx.stop(); lyricsFor = null; renderLyrics(); return; }
+  if (e.target.closest('[data-ly-tx]')) {
+    const t = current(); if (!t || !t.blob) return;
+    if (t.lyrics && !t.lyricsAuto) return; // paroles ajoutées à la main : jamais remplacées
+    if (t.blob.size > 400e6) { toast('Fichier trop gros pour la reconnaissance des paroles'); return; }
+    tx.start(t, { model: t.lyricsAuto?.model || prefs.txModel || 'precise' });
+    if (audio.paused) play();
+    return;
+  }
   const ob = e.target.closest('[data-ly-off]');
   if (ob) {
     // Décalage enregistré pour ce titre (paroles en avance / en retard)

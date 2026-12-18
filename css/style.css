@@ -1926,3 +1926,35 @@ body.is-standalone .splash-tag, body.is-standalone .splash-lake, body.is-standal
 .lf-txt strong { display: block; margin: 7px 0 4px; font-size: 25px; font-weight: 800; letter-spacing: .01em; text-transform: uppercase; line-height: 1.1; }
 .lf-open { font-size: 10.5px; font-weight: 600; letter-spacing: .2em; color: rgba(255, 255, 255, .8); }
 :root.no-anim .lf, :root.no-anim .lf * { transition: none !important; }
+
+/* =====================================================================
+   Paroles reconnues par l'app (v64) : bandeau d'état, choix du modèle
+   ===================================================================== */
+.ly-tx {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  margin: 0 0 10px; padding: 9px 10px 9px 12px; border-radius: 12px;
+  background: rgba(20, 21, 30, .86); border: 1px solid rgba(255, 255, 255, .08);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: 12.5px; color: #c9cbe0; line-height: 1.35; text-align: left;
+}
+.ly-tx > i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--cyan); opacity: .5; }
+.ly-tx.busy > i { opacity: 1; animation: lyTxPulse 1.2s ease-in-out infinite; }
+.ly-tx.err > i { background: #ff6b81; }
+.ly-tx > span { flex: 1; min-width: 0; }
+.ly-tx > button {
+  flex: none; font: inherit; font-size: 12px; font-weight: 600; color: #fff; padding: 6px 10px; border-radius: 9px;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .12);
+}
+@keyframes lyTxPulse { 50% { transform: scale(.55); opacity: .45; } }
+:root.no-anim .ly-tx.busy > i { animation: none; }
+.ly-tx-sub { font-size: 13px !important; color: #a9acc4 !important; max-width: 320px; }
+.ly-tx-models { display: flex; gap: 8px; }
+.ly-tx-models button {
+  min-width: 104px; padding: 8px 12px; border-radius: 12px; font: inherit; font-size: 13.5px; font-weight: 600; color: #e9eaf3;
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .12);
+}
+.ly-tx-models button small { display: block; font-size: 11px; font-weight: 500; color: #9a9cb4; }
+.ly-tx-models button.on { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 20%, transparent); }
+.glow-btn.ghost { background: transparent; box-shadow: none; border: 1px solid rgba(255, 255, 255, .18); }
+.ly-wait { height: auto; padding-top: 30px; }
+.ly-listen { opacity: .55; }
