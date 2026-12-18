@@ -1,5 +1,5 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
-const CACHE = 'simba-v69';
+const CACHE = 'simba-v70';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'css/refine.css',
   'js/app.js', 'js/db.js', 'js/tags.js', 'js/audio.js', 'js/visualizer.js', 'js/waveform3d.js', 'js/simba-avatar-generator.js', 'js/simba-avatar-animation.js', 'js/simba-music-dance-engine.js', 'js/simba-dance-visualizer.js', 'js/vendor/three.module.min.js', 'js/stats.js',
@@ -67,6 +67,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // Modèles d'IA (dizaines de Mo) : gardés par le module qui les utilise, pas en double dans le cache de l'app
+  if (new URL(e.request.url).pathname.includes('/models/')) return;
   const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); }
     return res;

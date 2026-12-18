@@ -385,6 +385,7 @@ body { background: var(--bg); }
 .kk-sl em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
 .kk-sl input { width: 100%; accent-color: var(--accent); height: 22px; }
 .kk-sl.kk-vo { grid-template-columns: max-content 1fr 30px; width: min(100%, 330px); margin: 12px auto 0; white-space: nowrap; }
+.kk-seg.off, .kk-sl.off { opacity: .45; }
 .kk-lvl { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .kk-mon { display: flex; align-items: center; gap: 7px; background: none; border: 0; padding: 4px 0; color: var(--dim); font: inherit; font-size: 12.5px; flex: none; }
 .kk-mon svg { width: 16px; height: 16px; }
