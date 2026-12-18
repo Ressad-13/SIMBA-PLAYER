@@ -32,8 +32,18 @@ self.onmessage = async ({ data: m }) => {
       const len = Math.min(30, m.len || 30);
       const a = Math.max(0, Math.floor(m.start * SR)), b = Math.min(pcm.length, a + Math.floor(len * SR));
       const last = b >= pcm.length;
-      const out = await asr(pcm.subarray(a, b), { task: 'transcribe', language, return_timestamps: true });
-      let chunks = (out.chunks || []).filter((c) => c.text.trim() && !NOISE.test(c.text.trim()));
+      const audio = pcm.subarray(a, b);
+      let out = await asr(audio, { task: 'transcribe', language, return_timestamps: true });
+      // Boucle (le modèle répète une phrase, souvent inventée) : on réécoute le passage autrement, comme le fait
+      // Whisper d'origine (tirage avec un peu de hasard), et on garde la version la moins répétitive.
+      if (repetitive(out.text)) {
+        for (const temperature of [0.4, 0.8]) {
+          const alt = await asr(audio, { task: 'transcribe', language, return_timestamps: true, do_sample: true, temperature, top_k: 0 });
+          if (repetitiveness(alt.text) < repetitiveness(out.text)) out = alt;
+          if (!repetitive(out.text)) break;
+        }
+      }
+      let chunks = collapseRuns((out.chunks || []).filter((c) => c.text.trim() && !NOISE.test(c.text.trim())));
       let next = (b - a) / SR;
       if (!last && chunks.length) {
         // Le dernier segment est peut-être coupé par la fin de la fenêtre : on le retranscrit dans la suivante
@@ -79,5 +89,29 @@ function splitLine(s, e, text) {
   const total = parts.reduce((n, p) => n + p.length, 0), out = [];
   let t = s;
   for (const p of parts) { const d = ((e - s) * p.length) / total; out.push({ s: t, e: t + d, text: p.trim() }); t += d; }
+  return out;
+}
+
+/* ---------- Boucles de répétition ---------- */
+const words = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, ' ').split(/\s+/).filter(Boolean);
+/** 0 = aucune répétition, proche de 1 = le même groupe de mots revient sans arrêt. */
+function repetitiveness(text) {
+  const w = words(text);
+  if (w.length < 12) return 0;
+  const grams = new Set();
+  for (let i = 0; i + 3 <= w.length; i++) grams.add(w.slice(i, i + 3).join(' '));
+  return 1 - grams.size / (w.length - 2);
+}
+const repetitive = (text) => repetitiveness(text) > 0.5;
+/** Une même ligne plus de 2 fois de suite dans un passage : on n'en garde que 2 (un refrain peut se répéter). */
+function collapseRuns(chunks) {
+  const out = [];
+  let run = 0;
+  for (const c of chunks) {
+    const k = words(c.text).join(' ');
+    const prev = out.at(-1);
+    run = prev && words(prev.text).join(' ') === k ? run + 1 : 0;
+    if (run < 2) out.push(c);
+  }
   return out;
 }
